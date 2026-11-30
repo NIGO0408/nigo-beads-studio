@@ -206,7 +206,8 @@ function detectAxis(scores){
  if(lines[0]<=bestPitch*.35)lines[0]=0;
  else if(lines[0]>bestPitch*.65)lines.unshift(0);
  const endGap=(n-1)-lines[lines.length-1];
- if(endGap<=bestPitch*1.05)lines.push(n-1);
+ if(endGap<=bestPitch*.35)lines[lines.length-1]=n-1;
+ else if(endGap>bestPitch*.65)lines.push(n-1);
 
  // 重複を除去し、間隔の異常を検査する。
  const clean=lines.filter((v,i,a)=>i===0||v>a[i-1]);
@@ -466,6 +467,7 @@ function renderPalette(){
    const de=deltaE2000(rgbToLab(g.rgb),rgbToLab(bead.rgb));
    const percent=similarityPercent(de);
    const el=document.createElement('div');el.className='swatch';
+   el.dataset.managerNo=String(g.managerNo);
    el.setAttribute('role','button');el.setAttribute('tabindex','0');
    el.setAttribute('aria-pressed',String(selectedManagerNo===g.managerNo));
    el.setAttribute('aria-label',`色番号${g.managerNo}を図案でハイライト`);
@@ -511,6 +513,29 @@ function renderPalette(){
    el.append(swatch,info);pal.append(el);
  });
 }
+
+// 図案のマスをクリックすると、対応する色一覧を選択して表示位置へ移動する。
+// 既存の色一覧クリックによるグレーアウト表示は selectedManagerNo を共有して維持する。
+canvas.addEventListener('click',event=>{
+ if(!lastNumbers||showingSource)return;
+ const rect=canvas.getBoundingClientRect();
+ if(!rect.width||!rect.height)return;
+ const px=(event.clientX-rect.left)*(canvas.width/rect.width);
+ const py=(event.clientY-rect.top)*(canvas.height/rect.height);
+ const cell=24,left=38,top=30;
+ const x=Math.floor((px-left)/cell);
+ const y=Math.floor((py-top)/cell);
+ const rows=lastNumbers.length,cols=lastNumbers[0].length;
+ if(x<0||x>=cols||y<0||y>=rows)return;
+ const sx=flipHorizontal?cols-1-x:x;
+ const sy=flipVertical?rows-1-y:y;
+ selectedManagerNo=lastNumbers[sy][sx];
+ renderPattern();
+ renderPalette();
+ const selected=document.querySelector(`#palette .swatch[data-manager-no="${selectedManagerNo}"]`);
+ if(selected)selected.scrollIntoView({behavior:'smooth',block:'nearest'});
+});
+
 downloadBtn.addEventListener('click',()=>{
  if(!lastColors||!colorGroups.length)return;
  const rows=lastColors.length,cols=lastColors[0].length,cell=24;
