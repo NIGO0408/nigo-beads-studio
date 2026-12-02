@@ -96,14 +96,14 @@ button:disabled{opacity:.45;cursor:not-allowed}.actions{display:flex;gap:10px;al
 </section>
 <section class="panel">
 <h2>4. NicoRate対応色と使用数</h2>
-<p class="note">Shirobea公開データのNicoRate RGB情報173色をCIEDE2000で比較します。近似度％は色差を換算した参考値です。ビーズ色は一覧から手動変更できます。</p><div id="palette" class="note">変換すると近似するビーズNoと色名が表示されます。</div>
+<p class="note"> Shirobea公開データのNicoRate RGB情報173色をCIEDE2000で比較します。異なる管理色には原則として異なるビーズ番号を全体最適化で割り当てます。近似度％は色差を換算した参考値です。ビーズ色は一覧から手動変更できます。</p><div id="palette" class="note">変換すると近似するビーズNoと色名が表示されます。</div>
 </section>
 </main>
 <script>
 const sourceInput=document.getElementById('sourceFile'), gridInput=document.getElementById('gridFile');
 const convertBtn=document.getElementById('convert'), downloadBtn=document.getElementById('download');
 const statusEl=document.getElementById('status'), canvas=document.getElementById('result'), ctx=canvas.getContext('2d',{willReadFrequently:true});
-let sourceImg=null,gridImg=null,lastColors=null,lastNumbers=null,sourceColors=null,colorGroups=[],beadSelection=new Map(),rawColorGroups=[],nearColorPairs=[],autoMergePairs=[];
+let sourceImg=null,gridImg=null,lastColors=null,lastNumbers=null,sourceColors=null,colorGroups=[],beadSelection=new Map(),manualBeadSelection=new Map(),rawColorGroups=[],nearColorPairs=[],autoMergePairs=[];
 const nearDecisionStoreKey="nigoBeadsNearColorDecisions_v1";
 let nearColorDecisions={};
 try{nearColorDecisions=JSON.parse(localStorage.getItem(nearDecisionStoreKey)||"{}")}catch(e){nearColorDecisions={}}
@@ -124,101 +124,101 @@ async function refresh(){try{sourceImg=sourceInput.files[0]?await loadImage(sour
 sourceInput.addEventListener('change',refresh);gridInput.addEventListener('change',refresh);
 function imageData(im){const c=document.createElement('canvas');c.width=im.naturalWidth;c.height=im.naturalHeight;const x=c.getContext('2d',{willReadFrequently:true});x.drawImage(im,0,0);return {data:x.getImageData(0,0,c.width,c.height).data,w:c.width,h:c.height}}
 
-// 格子線の濃度プロファイルを作成。
-// 1本の線が画像の多くの行/列に連続して現れる性質を利用する。
-function lineScores(d,axis){
- const n=axis==='x'?d.w:d.h,other=axis==='x'?d.h:d.w;
+// 元絵と格子画像を画素単位で比較し、格子線によって変化した周期成分を検出する。
+// 元絵に含まれる黒髪・輪郭などを格子線と誤認しないため、格子画像単独の黒画素判定は行わない。
+function differenceLineProfile(source,grid,axis){
+ const n=axis==='x'?grid.w:grid.h;
+ const other=axis==='x'?grid.h:grid.w;
  const scores=new Float32Array(n);
  for(let p=0;p<n;p++){
-   let dark=0;
+   let sum=0;
    for(let q=0;q<other;q++){
-     const i=axis==='x'?(q*d.w+p)*4:(p*d.w+q)*4;
-     const r=d.data[i],g=d.data[i+1],b=d.data[i+2];
-     if(r<90&&g<90&&b<90)dark++;
+     const i=axis==='x'?(q*grid.w+p)*4:(p*grid.w+q)*4;
+     const j=axis==='x'?(q*source.w+p)*4:(p*source.w+q)*4;
+     const dr=Math.abs(grid.data[i]-source.data[j]);
+     const dg=Math.abs(grid.data[i+1]-source.data[j+1]);
+     const db=Math.abs(grid.data[i+2]-source.data[j+2]);
+     sum+=Math.max(dr,dg,db);
    }
-   scores[p]=dark/other;
+   scores[p]=sum/other;
  }
  return scores;
 }
-
-// 自己相関で格子の基本ピッチを推定し、各線の実座標へ補正する。
-// 旧方式の固定ピッチ総当たりは、格子の約2/3周期を選ぶ誤検出を起こすため廃止。
-function detectAxis(scores){
+function medianValue(values){
+ const a=[...values].sort((x,y)=>x-y);
+ return a[Math.floor(a.length/2)]||0;
+}
+function detectAxisFromPair(source,grid,axis){
+ const scores=differenceLineProfile(source,grid,axis);
  const n=scores.length;
  if(n<40)throw Error('画像サイズが小さすぎます。');
+ // 7画素の局所中央値を引き、格子線の細い周期ピークを抽出する。
+ const high=new Float32Array(n);
+ for(let i=0;i<n;i++){
+   const local=[];
+   for(let k=-3;k<=3;k++)local.push(scores[Math.max(0,Math.min(n-1,i+k))]);
+   high[i]=scores[i]-medianValue(local);
+ }
  let mean=0;
- for(let i=0;i<n;i++)mean+=scores[i];
+ for(let i=0;i<n;i++)mean+=high[i];
  mean/=n;
  const centered=new Float64Array(n);
  let energy=0;
- for(let i=0;i<n;i++){centered[i]=scores[i]-mean;energy+=centered[i]*centered[i];}
- if(energy<1e-9)throw Error('格子線の濃度差を検出できません。');
-
+ for(let i=0;i<n;i++){centered[i]=high[i]-mean;energy+=centered[i]*centered[i];}
+ if(energy<1e-8)throw Error('2枚の画像から格子線の差分を検出できません。');
  const maxLag=Math.min(60,Math.floor(n/4));
  const ac=new Float64Array(maxLag+1);
- for(let lag=1;lag<=maxLag;lag++){
+ let maxAc=-Infinity;
+ for(let lag=5;lag<maxLag;lag++){
    let sum=0;
    for(let i=0;i<n-lag;i++)sum+=centered[i]*centered[i+lag];
    ac[lag]=sum/energy;
+   if(ac[lag]>maxAc)maxAc=ac[lag];
  }
+ // 倍周期を避け、最も強い周期の75%以上を持つ最初の局所ピークを基本ピッチとする。
  let basePitch=0;
- // 最初に現れる十分強い自己相関ピークを採用し、倍周期を避ける。
- for(let lag=5;lag<maxLag;lag++){
-   if(ac[lag]>=ac[lag-1]&&ac[lag]>ac[lag+1]&&ac[lag]>.28){
-     basePitch=lag;break;
-   }
+ for(let lag=6;lag<maxLag-1;lag++){
+   if(ac[lag]>=ac[lag-1]&&ac[lag]>ac[lag+1]&&ac[lag]>=maxAc*.75){basePitch=lag;break;}
  }
- if(!basePitch)throw Error('格子の基本間隔を特定できません。');
-
- let bestScore=-Infinity,bestPitch=basePitch,bestPhase=0;
- for(let pitch=basePitch-.65;pitch<=basePitch+.6501;pitch+=.025){
-   for(let phase=0;phase<pitch;phase+=.1){
-     let sum=0,count=0;
-     for(let pos=phase;pos<n;pos+=pitch){
-       const c=Math.round(pos);let peak=0;
-       for(let k=-2;k<=2;k++){
-         const at=c+k;
-         if(at>=0&&at<n&&scores[at]>peak)peak=scores[at];
-       }
-       sum+=peak;count++;
-     }
-     const score=sum/Math.max(1,count);
-     if(score>bestScore){bestScore=score;bestPitch=pitch;bestPhase=phase;}
-   }
+ if(!basePitch||maxAc<.15)throw Error('格子の周期を特定できません。格子画像を確認してください。');
+ // 格子画像はキャンバス全体に重ねられている前提。画像端を外枠とし、周期からマス数を推定する。
+ const cells=Math.round((n-1)/basePitch);
+ if(cells<4)throw Error('格子数を特定できません。');
+ const pitch=(n-1)/cells;
+ if(Math.abs(pitch-basePitch)>.45)throw Error('格子周期と画像端の位置が一致しません。画像の余白やサイズを確認してください。');
+ const deviations=[];
+ const lines=[0];
+ const noiseMedian=medianValue(high);
+ const absDev=high.map(v=>Math.abs(v-noiseMedian));
+ const threshold=noiseMedian+Math.max(2,3*medianValue(absDev));
+ let peakTotal=0;
+ for(let cell=1;cell<cells;cell++){
+   const expected=cell*pitch;
+   const center=Math.round(expected);
+   const radius=Math.max(2,Math.ceil(pitch*.25));
+   const from=Math.max(1,center-radius),to=Math.min(n-2,center+radius);
+   let chosen=from,peak=-Infinity;
+   for(let p=from;p<=to;p++)if(high[p]>peak){peak=high[p];chosen=p;}
+   if(peak<threshold)throw Error(`${axis==='x'?'横':'縦'}${cell}本目の格子線を確認できません。格子画像の線が薄いか、元絵と位置がずれている可能性があります。`);
+   if(chosen-lines[lines.length-1]<pitch*.55)throw Error('格子線の位置が重複しています。検出を中止しました。');
+   lines.push(chosen);
+   deviations.push(Math.abs(chosen-expected));
+   peakTotal+=peak;
  }
- const lines=[];
- for(let pos=bestPhase;pos<n;pos+=bestPitch){
-   const c=Math.round(pos);let chosen=c,peak=-1;
-   for(let k=-2;k<=2;k++){
-     const at=c+k;
-     if(at>=0&&at<n&&scores[at]>peak){peak=scores[at];chosen=at;}
-   }
-   if(!lines.length||chosen-lines[lines.length-1]>=bestPitch*.65)lines.push(chosen);
- }
- if(lines.length<4)throw Error('格子線を十分に検出できません。');
-
- // 画像端が格子の外枠に対応する場合、端の線を画像端へ揃える。
- // 今回のテスト画像では左/上端が0、右/下端が画像最終画素に一致する。
- if(lines[0]<=bestPitch*.35)lines[0]=0;
- else if(lines[0]>bestPitch*.65)lines.unshift(0);
- const endGap=(n-1)-lines[lines.length-1];
- if(endGap<=bestPitch*1.05)lines.push(n-1);
-
- // 重複を除去し、間隔の異常を検査する。
- const clean=lines.filter((v,i,a)=>i===0||v>a[i-1]);
+ lines.push(n-1);
  const gaps=[];
- for(let i=1;i<clean.length;i++)gaps.push(clean[i]-clean[i-1]);
- const sorted=[...gaps].sort((a,b)=>a-b);
- const median=sorted[Math.floor(sorted.length/2)];
- const irregular=gaps.filter(v=>v<median*.65||v>median*1.45).length;
- if(irregular>Math.max(2,gaps.length*.08))throw Error('格子間隔が不規則です。検出を中止しました。');
- return {lines:clean,pitch:bestPitch,quality:bestScore};
+ for(let i=1;i<lines.length;i++)gaps.push(lines[i]-lines[i-1]);
+ const maxDeviation=deviations.length?Math.max(...deviations):0;
+ if(maxDeviation>pitch*.35||gaps.some(g=>g<pitch*.55||g>pitch*1.45))throw Error('格子線の間隔が不規則です。誤った図案を防ぐため変換を中止しました。');
+ return {lines,pitch,quality:peakTotal/Math.max(1,cells-1),pitchError:maxDeviation/pitch,cells};
 }
-function detectGrid(d){
- const x=detectAxis(lineScores(d,'x'));
- const y=detectAxis(lineScores(d,'y'));
- return {xs:x.lines,ys:y.lines,cols:x.lines.length-1,rows:y.lines.length-1,
-   pitchX:x.pitch,pitchY:y.pitch,qualityX:x.quality,qualityY:y.quality,contrastX:x.contrast,contrastY:y.contrast,pitchErrorX:x.pitchError,pitchErrorY:y.pitchError};
+function detectGridFromPair(source,grid){
+ if(source.w!==grid.w||source.h!==grid.h)throw Error('元絵と格子画像のサイズが一致していません。2枚を同じサイズで用意してください。');
+ const x=detectAxisFromPair(source,grid,'x');
+ const y=detectAxisFromPair(source,grid,'y');
+ return {xs:x.lines,ys:y.lines,cols:x.cells,rows:y.cells,
+   pitchX:x.pitch,pitchY:y.pitch,qualityX:x.quality,qualityY:y.quality,
+   pitchErrorX:x.pitchError,pitchErrorY:y.pitchError};
 }
 function sampleMedian3x3(d,x,y){
  const rs=[],gs=[],bs=[];
@@ -356,7 +356,7 @@ function findClosestNicoRate(rgb){
 
 convertBtn.addEventListener('click',()=>{
  try{
- const sd=imageData(sourceImg),gd=imageData(gridImg),grid=detectGrid(gd);
+ const sd=imageData(sourceImg),gd=imageData(gridImg),grid=detectGridFromPair(sd,gd);
  // Images represent the same full canvas; map grid-image coordinates proportionally to the source.
  const rawColors=[];
  for(let y=0;y<grid.rows;y++){let row=[];for(let x=0;x<grid.cols;x++){
@@ -370,6 +370,7 @@ convertBtn.addEventListener('click',()=>{
  rawColors.forEach(row=>row.forEach(rgb=>{
    const key=rgb.join(',');exactCounts.set(key,(exactCounts.get(key)||0)+1);
  }));
+ manualBeadSelection.clear();colorGroups=[];beadSelection=new Map();
  rawColorGroups=[...exactCounts.entries()].map(([key,count])=>({key,rgb:key.split(',').map(Number),count,candidates:findClosestNicoRate(key.split(',').map(Number))}));
  nearColorPairs=[];autoMergePairs=[];
  for(let i=0;i<rawColorGroups.length;i++)for(let j=i+1;j<rawColorGroups.length;j++){
@@ -390,14 +391,14 @@ convertBtn.addEventListener('click',()=>{
  rebuildColorGroups();
  selectedManagerNo=null;
  showingSource=false;sourceViewToggle.disabled=false;
- beadSelection=new Map(colorGroups.map(g=>[g.key,g.defaultBeadNumber]));
+ assignUniqueBeads();
  updatePatternFromSelections();
  renderPattern();
  document.getElementById('dimensions').textContent=`マス目：${grid.cols}列 × ${grid.rows}行`;
  document.getElementById('count').textContent=`使用ビーズ色数：${new Set(beadSelection.values()).size}`;
  document.getElementById('cells').textContent=`総マス数：${grid.cols*grid.rows}`;
  renderPalette();
- downloadBtn.disabled=false;statusEl.textContent=`変換しました。\n格子検出：${grid.cols}列 × ${grid.rows}行（横ピッチ ${grid.pitchX.toFixed(2)}px／縦ピッチ ${grid.pitchY.toFixed(2)}px）\n周期検出強度：横 ${grid.qualityX.toFixed(3)}／縦 ${grid.qualityY.toFixed(3)}\n端点との間隔誤差：横 ${(grid.pitchErrorX*100).toFixed(1)}%／縦 ${(grid.pitchErrorY*100).toFixed(1)}%\n※画像の端を基準に格子数を算出しています。格子画像がキャンバス全体に重なっていることを確認してください。\n近似色確認：同じ候補はRGB距離6以内で自動統合、異なる候補のみRGB距離6以内で確認\nNicoRate照合：Shirobea登録RGB 173色をCIEDE2000で比較\n近似度％はΔE2000を換算したアプリ独自の参考値です。\n色ごとに管理番号を付与しました。`;
+ downloadBtn.disabled=false;statusEl.textContent=`変換しました。\n格子検出：${grid.cols}列 × ${grid.rows}行（横ピッチ ${grid.pitchX.toFixed(2)}px／縦ピッチ ${grid.pitchY.toFixed(2)}px）\n差分周期検出強度：横 ${grid.qualityX.toFixed(1)}／縦 ${grid.qualityY.toFixed(1)}\n格子線位置の最大誤差：横 ${(grid.pitchErrorX*100).toFixed(1)}%／縦 ${(grid.pitchErrorY*100).toFixed(1)}%\n※元絵と格子画像の画素差から格子線を検出し、画像端を外枠としてマス数を算出しています。\n近似色確認：同じ候補はRGB距離6以内で自動統合、異なる候補のみRGB距離6以内で確認\nNicoRate照合：Shirobea登録RGB 173色をCIEDE2000で比較\n近似度％はΔE2000を換算したアプリ独自の参考値です。\n色ごとに管理番号を付与しました。`;
  }catch(e){statusEl.textContent='変換できませんでした：'+e.message}
 });
 function rebuildColorGroups(){
@@ -408,6 +409,8 @@ function rebuildColorGroups(){
  nearColorPairs.forEach(pair=>{if(nearColorDecisions[pair.key]==='merge'&&!keepRawColors[pair.aKey]&&!keepRawColors[pair.bKey])parent.set(find(pair.bKey),find(pair.aKey))});
  // 最終確認画面で指定された少数色の手動統合先を反映する。
  Object.entries(manualRareTargets).forEach(([source,target])=>{if(parent.has(source)&&parent.has(target)&&!keepRawColors[source]&&!keepRawColors[target])parent.set(find(source),find(target))});
+ const previousManualByRawKey=new Map();
+ colorGroups.forEach(oldGroup=>{const chosen=manualBeadSelection.get(oldGroup.key);if(chosen)oldGroup.members.forEach(member=>previousManualByRawKey.set(member.key,chosen))});
  const buckets=new Map();
  rawColorGroups.forEach(g=>{const root=find(g.key);if(!buckets.has(root))buckets.set(root,[]);buckets.get(root).push(g)});
  colorGroups=[...buckets.values()].map((members,i)=>{
@@ -419,15 +422,50 @@ function rebuildColorGroups(){
    const defaultBeadNumber=memberBeadNumbers.length===1?memberBeadNumbers[0]:candidates[0].number;
    return {key,rgb,count,managerNo:i+1,members,candidates,defaultBeadNumber};
  });
- const previous=beadSelection;beadSelection=new Map();
- colorGroups.forEach(g=>{
-   const old= g.members.map(m=>previous.get(m.key)).find(Boolean);
-   const valid=g.candidates.some(c=>c.number===old);
-   beadSelection.set(g.key,valid?old:g.defaultBeadNumber);
- });
+ const nextManual=new Map();
+ colorGroups.forEach(g=>{const oldChoices=[...new Set(g.members.map(m=>previousManualByRawKey.get(m.key)).filter(Boolean))];if(oldChoices.length===1&&g.candidates.some(c=>c.number===oldChoices[0]))nextManual.set(g.key,oldChoices[0])});
+ manualBeadSelection=nextManual;
+ assignUniqueBeads();
  updatePatternFromSelections();
  renderPalette();renderNearColorReview();renderFinalRareReview();
  document.getElementById('count').textContent=`使用ビーズ色数：${new Set(beadSelection.values()).size}`;
+}
+// 各管理色に異なるNicoRate番号を割り当てる全体最適化。
+// 手動指定を固定し、残りの色は使用マス数を重みとしたΔE2000合計が最小になるよう割り当てる。
+function hungarianAssignment(cost){
+ const n=cost.length;if(!n)return [];
+ const m=cost[0].length;if(n>m)throw new Error('管理色数がNicoRate登録色数を超えているため、全色に別番号を割り当てられません。');
+ const u=Array(n+1).fill(0),v=Array(m+1).fill(0),p=Array(m+1).fill(0),way=Array(m+1).fill(0);
+ for(let i=1;i<=n;i++){
+   p[0]=i;let j0=0;const minv=Array(m+1).fill(Infinity),used=Array(m+1).fill(false);
+   do{
+     used[j0]=true;const i0=p[j0];let delta=Infinity,j1=0;
+     for(let j=1;j<=m;j++)if(!used[j]){const cur=cost[i0-1][j-1]-u[i0]-v[j];if(cur<minv[j]){minv[j]=cur;way[j]=j0}if(minv[j]<delta){delta=minv[j];j1=j}}
+     for(let j=0;j<=m;j++){if(used[j]){u[p[j]]+=delta;v[j]-=delta}else minv[j]-=delta}
+     j0=j1;
+   }while(p[j0]!==0);
+   do{const j1=way[j0];p[j0]=p[j1];j0=j1}while(j0!==0);
+ }
+ const result=Array(n).fill(-1);for(let j=1;j<=m;j++)if(p[j])result[p[j]-1]=j-1;return result;
+}
+function assignUniqueBeads(){
+ beadSelection=new Map();
+ const used=new Set();const automatic=[];
+ colorGroups.forEach(g=>{
+   const fixed=manualBeadSelection.get(g.key);
+   if(fixed&&nicoRatePalette.some(b=>b.number===fixed)&&!used.has(fixed)){beadSelection.set(g.key,fixed);used.add(fixed)}
+   else automatic.push(g);
+ });
+ const available=nicoRatePalette.filter(b=>!used.has(b.number));
+ if(automatic.length<=available.length){
+   const costs=automatic.map(g=>available.map((bead,index)=>deltaE2000(rgbToLab(g.rgb),rgbToLab(bead.rgb))*Math.sqrt(Math.max(1,g.count))+index*1e-9));
+   const assignment=hungarianAssignment(costs);
+   automatic.forEach((g,i)=>{const bead=available[assignment[i]];beadSelection.set(g.key,bead.number)});
+ }else{
+   // パレット色数を超える特殊ケースのみ重複を許容し、状態欄に警告する。
+   automatic.sort((a,b)=>b.count-a.count).forEach((g,i)=>{const bead=available[i]||g.candidates[0];beadSelection.set(g.key,bead.number)});
+   statusEl.textContent='警告：管理色数がNicoRate登録色数を超えたため、一部のビーズ番号が重複する可能性があります。';
+ }
 }
 function updatePatternFromSelections(){
  const groupByRawKey=new Map();colorGroups.forEach(g=>g.members.forEach(m=>groupByRawKey.set(m.key,g)));
@@ -465,7 +503,13 @@ function renderNearColorReview(){
 function renderFinalRareReview(){
  const host=document.getElementById('finalRareReview');if(!host)return;host.innerHTML='';
  const title=document.createElement('h3');title.textContent='未統合の少数色・最終確認';title.style.fontSize='14px';host.append(title);
- const rows=rawColorGroups.filter(g=>g.count<=3&&!keepRawColors[g.key]&&!Object.prototype.hasOwnProperty.call(manualRareTargets,g.key));
+ const rows=rawColorGroups.filter(g=>{
+   if(g.count>3||keepRawColors[g.key]||Object.prototype.hasOwnProperty.call(manualRareTargets,g.key))return false;
+   // 自動統合・近似色の手動統合ですでに別色と同じ管理グループになった色は、
+   // 未統合少数色の最終確認に重複表示しない。
+   const owner=colorGroups.find(group=>group.members.some(member=>member.key===g.key));
+   return !owner||owner.members.length===1;
+ });
  if(!rows.length){const done=document.createElement('div');done.className='note';done.textContent='最終確認が必要な少数色はありません。';host.append(done);return}
  const note=document.createElement('p');note.className='note';note.textContent=`未統合の少数色：${rows.length}色。近い色が見つからない場合は無理に統合せず、独立色として残せます。`;host.append(note);
  rows.forEach(g=>{const card=document.createElement('div');card.className='near-pair';const sw=document.createElement('span');sw.className='color';sw.style.background=`rgb(${g.rgb.join(',')})`;const info=document.createElement('div');info.style.cssText='font-size:12px;flex:1;min-width:180px';info.textContent=`RGB(${g.rgb.join(', ')})｜${g.count}マス｜現在候補 ${g.candidates[0].number} ${g.candidates[0].name}`;
@@ -518,6 +562,7 @@ function renderPalette(){
    const de=deltaE2000(rgbToLab(g.rgb),rgbToLab(bead.rgb));
    const percent=similarityPercent(de);
    const el=document.createElement('div');el.className='swatch';
+   el.dataset.managerNo=String(g.managerNo);
    el.setAttribute('role','button');el.setAttribute('tabindex','0');
    el.setAttribute('aria-pressed',String(selectedManagerNo===g.managerNo));
    el.setAttribute('aria-label',`色番号${g.managerNo}を図案でハイライト`);
@@ -545,14 +590,45 @@ function renderPalette(){
 
    // RGB色見本付きの独自メニュー。文字色は黒に固定し、四角だけ実際のビーズRGBで描画する。
    const picker=createRgbColorPicker(g.candidates.map(candidate=>({number:candidate.number,name:candidate.name,rgb:candidate.rgb,percent:similarityPercent(candidate.deltaE)})),bead.number,value=>{
-     beadSelection.set(g.key,value);
-     updatePatternFromSelections();renderPattern();renderPalette();
+     const conflict=colorGroups.find(other=>other.key!==g.key&&beadSelection.get(other.key)===value);
+     if(conflict){statusEl.textContent=`そのビーズ番号は色一覧 No.${conflict.managerNo} に割り当て済みです。別の番号を選択してください。`;renderPalette();return}
+     manualBeadSelection.set(g.key,value);
+     assignUniqueBeads();updatePatternFromSelections();renderPattern();renderPalette();
      document.getElementById('count').textContent=`使用ビーズ色数：${new Set(beadSelection.values()).size}`;
+     statusEl.textContent=`色一覧 No.${g.managerNo} のビーズ番号を ${value} に手動設定しました。他の色は重複しないよう再調整しました。`;
    },`番号${g.managerNo}のビーズ色`);
    info.append(picker);
    el.append(swatch,info);pal.append(el);
  });
 }
+// 図案上のマスをクリックすると、そのマスの管理Noを色一覧で選択して該当行へ移動する。
+canvas.title='図案のマスをクリックすると、使用色の一覧へ移動します';
+canvas.style.cursor='crosshair';
+canvas.addEventListener('click',event=>{
+ if(!lastNumbers||!lastNumbers.length||showingSource)return;
+ const rect=canvas.getBoundingClientRect();
+ if(!rect.width||!rect.height)return;
+ const scaleX=canvas.width/rect.width,scaleY=canvas.height/rect.height;
+ const px=(event.clientX-rect.left)*scaleX;
+ const py=(event.clientY-rect.top)*scaleY;
+ // drawPattern() の座標付き表示と同じセル寸法・余白を使う。
+ const cell=24,left=38,top=30;
+ const displayX=Math.floor((px-left)/cell);
+ const displayY=Math.floor((py-top)/cell);
+ const rows=lastNumbers.length,cols=lastNumbers[0].length;
+ if(displayX<0||displayY<0||displayX>=cols||displayY>=rows)return;
+ // 左右・上下反転中でも、表示されているマスに対応する元データの色番号を取得する。
+ const dataX=flipHorizontal?cols-1-displayX:displayX;
+ const dataY=flipVertical?rows-1-displayY:displayY;
+ const managerNo=lastNumbers[dataY]?.[dataX];
+ if(managerNo==null)return;
+ selectedManagerNo=managerNo;
+ renderPattern();
+ renderPalette();
+ const target=document.querySelector(`#palette .swatch[data-manager-no=\"${managerNo}\"]`);
+ if(target)target.scrollIntoView({behavior:'smooth',block:'center'});
+});
+
 downloadBtn.addEventListener('click',()=>{
  if(!lastColors||!colorGroups.length)return;
  const rows=lastColors.length,cols=lastColors[0].length,cell=24;
