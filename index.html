@@ -6,7 +6,7 @@
 <title>NIGO BEADS STUDIO - Prototype 7.0</title>
 <style>
 :root{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;color:#222;background:#f4f5f7}
-*{box-sizing:border-box}body{margin:0}header{background:#24104f;color:#fff;padding:18px 20px}
+*{box-sizing:border-box}body{margin:0}header{background:#24104f;color:#fff;padding:18px 20pxAC}
 header h1{font-size:20px;margin:0 0 4px}header p{margin:0;color:#ddd;font-size:13px}
 main{max-width:1100px;margin:20px auto;padding:0 14px}
 .panel{background:white;border:1px solid #ddd;border-radius:12px;padding:16px;margin-bottom:14px}
@@ -229,13 +229,77 @@ function detectAxisFromPair(source,grid,axis){
  if(maxDeviation>pitch*.35||gaps.some(g=>g<pitch*.55||g>pitch*1.45))throw Error('格子線の間隔が不規則です。誤った図案を防ぐため変換を中止しました。');
  return {lines,pitch,quality:peakTotal/Math.max(1,cells-1),pitchError:maxDeviation/pitch,cells};
 }
+// 差分検出が一部の線を拾えない画像向けの互換検出。
+// A-7.1.9以前で使用していた格子画像単独の周期検出をフォールバックとして保持する。
+function legacyLineScores(d,axis){
+ const n=axis==='x'?d.w:d.h,other=axis==='x'?d.h:d.w;
+ const scores=new Float32Array(n);
+ for(let p=0;p<n;p++){
+   let dark=0;
+   for(let q=0;q<other;q++){
+     const i=axis==='x'?(q*d.w+p)*4:(p*d.w+q)*4;
+     if(d.data[i]<90&&d.data[i+1]<90&&d.data[i+2]<90)dark++;
+   }
+   scores[p]=dark/other;
+ }
+ return scores;
+}
+function detectAxisLegacy(scores){
+ const n=scores.length;
+ if(n<40)throw Error('画像サイズが小さすぎます。');
+ let mean=0;for(let i=0;i<n;i++)mean+=scores[i];mean/=n;
+ const centered=new Float64Array(n);let energy=0;
+ for(let i=0;i<n;i++){centered[i]=scores[i]-mean;energy+=centered[i]*centered[i];}
+ if(energy<1e-9)throw Error('格子画像から線の濃度差を検出できません。');
+ const maxLag=Math.min(60,Math.floor(n/4)),ac=new Float64Array(maxLag+1);
+ for(let lag=1;lag<=maxLag;lag++){let sum=0;for(let i=0;i<n-lag;i++)sum+=centered[i]*centered[i+lag];ac[lag]=sum/energy;}
+ let basePitch=0;
+ for(let lag=5;lag<maxLag;lag++)if(ac[lag]>=ac[lag-1]&&ac[lag]>ac[lag+1]&&ac[lag]>.28){basePitch=lag;break;}
+ if(!basePitch)throw Error('格子の基本間隔を特定できません。');
+ let bestScore=-Infinity,bestPitch=basePitch,bestPhase=0;
+ for(let pitch=basePitch-.65;pitch<=basePitch+.6501;pitch+=.025){
+   for(let phase=0;phase<pitch;phase+=.1){
+     let sum=0,count=0;
+     for(let pos=phase;pos<n;pos+=pitch){const c=Math.round(pos);let peak=0;for(let k=-2;k<=2;k++){const at=c+k;if(at>=0&&at<n&&scores[at]>peak)peak=scores[at];}sum+=peak;count++;}
+     const score=sum/Math.max(1,count);if(score>bestScore){bestScore=score;bestPitch=pitch;bestPhase=phase;}
+   }
+ }
+ const lines=[];
+ for(let pos=bestPhase;pos<n;pos+=bestPitch){
+   const c=Math.round(pos);let chosen=c,peak=-1;
+   for(let k=-2;k<=2;k++){const at=c+k;if(at>=0&&at<n&&scores[at]>peak){peak=scores[at];chosen=at;}}
+   if(!lines.length||chosen-lines[lines.length-1]>=bestPitch*.65)lines.push(chosen);
+ }
+ if(lines.length<4)throw Error('格子線を十分に検出できません。');
+ if(lines[0]<=bestPitch*.35)lines[0]=0;else if(lines[0]>bestPitch*.65)lines.unshift(0);
+ const endGap=n-1-lines[lines.length-1];if(endGap<=bestPitch*1.05)lines.push(n-1);
+ const clean=lines.filter((v,i,a)=>i===0||v>a[i-1]);
+ const gaps=[];for(let i=1;i<clean.length;i++)gaps.push(clean[i]-clean[i-1]);
+ const sorted=[...gaps].sort((a,b)=>a-b),median=sorted[Math.floor(sorted.length/2)];
+ const irregular=gaps.filter(v=>v<median*.65||v>median*1.45).length;
+ if(irregular>Math.max(2,gaps.length*.08))throw Error('格子間隔が不規則です。');
+ return {lines:clean,pitch:bestPitch,quality:bestScore,cells:clean.length-1};
+}
 function detectGridFromPair(source,grid){
  if(source.w!==grid.w||source.h!==grid.h)throw Error('元絵と格子画像のサイズが一致していません。2枚を同じサイズで用意してください。');
- const x=detectAxisFromPair(source,grid,'x');
- const y=detectAxisFromPair(source,grid,'y');
- return {xs:x.lines,ys:y.lines,cols:x.cells,rows:y.cells,
-   pitchX:x.pitch,pitchY:y.pitch,qualityX:x.quality,qualityY:y.quality,
-   pitchErrorX:x.pitchError,pitchErrorY:y.pitchError};
+ try{
+   const x=detectAxisFromPair(source,grid,'x');
+   const y=detectAxisFromPair(source,grid,'y');
+   return {xs:x.lines,ys:y.lines,cols:x.cells,rows:y.cells,
+     pitchX:x.pitch,pitchY:y.pitch,qualityX:x.quality,qualityY:y.quality,
+     pitchErrorX:x.pitchError,pitchErrorY:y.pitchError,fallback:false};
+ }catch(pairError){
+   // 差分検出が失敗した場合のみ旧方式へ戻す。画像のサイズ不一致は上で停止する。
+   try{
+     const x=detectAxisLegacy(legacyLineScores(grid,'x'));
+     const y=detectAxisLegacy(legacyLineScores(grid,'y'));
+     return {xs:x.lines,ys:y.lines,cols:x.cells,rows:y.cells,
+       pitchX:x.pitch,pitchY:y.pitch,qualityX:x.quality,qualityY:y.quality,
+       pitchErrorX:0,pitchErrorY:0,fallback:true,fallbackReason:pairError.message};
+   }catch(legacyError){
+     throw Error(`新方式・従来方式の両方で格子を検出できませんでした。新方式: ${pairError.message}／従来方式: ${legacyError.message}`);
+   }
+ }
 }
 function sampleMedian3x3(d,x,y){
  const rs=[],gs=[],bs=[];
@@ -415,7 +479,7 @@ convertBtn.addEventListener('click',()=>{
  document.getElementById('count').textContent=`使用ビーズ色数：${new Set(beadSelection.values()).size}`;
  document.getElementById('cells').textContent=`総マス数：${grid.cols*grid.rows}`;
  renderPalette();
- downloadBtn.disabled=false;saveProjectBtn.disabled=false;statusEl.textContent=`変換しました。\n格子検出：${grid.cols}列 × ${grid.rows}行（横ピッチ ${grid.pitchX.toFixed(2)}px／縦ピッチ ${grid.pitchY.toFixed(2)}px）\n差分周期検出強度：横 ${grid.qualityX.toFixed(1)}／縦 ${grid.qualityY.toFixed(1)}\n格子線位置の最大誤差：横 ${(grid.pitchErrorX*100).toFixed(1)}%／縦 ${(grid.pitchErrorY*100).toFixed(1)}%\n※元絵と格子画像の画素差から格子線を検出し、画像端を外枠としてマス数を算出しています。\n近似色確認：同じ候補はRGB距離6以内で自動統合、異なる候補のみRGB距離6以内で確認\nNicoRate照合：Shirobea登録RGB 173色をCIEDE2000で比較\n近似度％はΔE2000を換算したアプリ独自の参考値です。\n色ごとに管理番号を付与しました。`;
+ downloadBtn.disabled=false;saveProjectBtn.disabled=false;statusEl.textContent=`変換しました。\n格子検出：${grid.cols}列 × ${grid.rows}行（横ピッチ ${grid.pitchX.toFixed(2)}px／縦ピッチ ${grid.pitchY.toFixed(2)}px）\n検出方式：${grid.fallback?'従来方式（格子画像の周期検出）※差分検出が不十分なため自動切替':'2枚画像の差分検出'}\n検出強度：横 ${grid.qualityX.toFixed(1)}／縦 ${grid.qualityY.toFixed(1)}\n格子線位置の最大誤差：横 ${(grid.pitchErrorX*100).toFixed(1)}%／縦 ${(grid.pitchErrorY*100).toFixed(1)}%\n※新方式で線の検出が不十分な場合は、以前の方式へ自動で切り替えて変換します。\n近似色確認：同じ候補はRGB距離6以内で自動統合、異なる候補のみRGB距離6以内で確認\nNicoRate照合：Shirobea登録RGB 173色をCIEDE2000で比較\n近似度％はΔE2000を換算したアプリ独自の参考値です。\n色ごとに管理番号を付与しました。`;
  scheduleAutoSave();
  }catch(e){statusEl.textContent='変換できませんでした：'+e.message}
 });
