@@ -69,12 +69,16 @@ button:disabled{opacity:.45;cursor:not-allowed}.actions{display:flex;gap:10px;al
 </div>
 <p class="note">2枚は同じイラスト・同じ縦横比で用意してください。格子画像は黒など、背景や絵と区別しやすい線がおすすめです。</p>
 <div class="actions"><button id="convert" disabled>図案に変換</button><button id="download" disabled>座標番号・色一覧付きPNGを保存</button></div>
-<div class="actions" style="border-top:1px solid #e5e5e5;padding-top:12px">
-<input id="projectName" type="text" maxlength="40" placeholder="保存名（任意・空欄なら日時のみ）" style="max-width:250px">
+<div style="border-top:1px solid #e5e5e5;padding-top:12px;margin-top:12px">
+<div class="note" style="margin-bottom:5px"><strong>プロジェクトの保存名（任意）</strong></div>
+<div class="note" style="margin-bottom:8px">名前を入力すると図案名付きで保存されます。空欄の場合は保存日時のみで自動命名します。</div>
+<div class="actions" style="margin-top:0">
+<input id="projectName" type="text" maxlength="40" placeholder="例：完成版" aria-label="プロジェクトの保存名" style="width:250px;max-width:100%;padding:9px;border:1px solid #bbb;border-radius:6px">
 <button id="saveProject" type="button" disabled>プロジェクトを保存</button>
 <button id="loadProjectButton" type="button">プロジェクトを読み込む</button>
 <input id="loadProjectFile" type="file" accept=".nigobeads,.json,application/json" style="display:none">
 <span id="saveStatus" class="note">変換後、自動保存が有効になります。</span>
+</div>
 </div>
 <div id="status" class="status">2枚の画像を選択してください。</div>
 </section>
