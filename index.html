@@ -69,6 +69,13 @@ button:disabled{opacity:.45;cursor:not-allowed}.actions{display:flex;gap:10px;al
 </div>
 <p class="note">2枚は同じイラスト・同じ縦横比で用意してください。格子画像は黒など、背景や絵と区別しやすい線がおすすめです。</p>
 <div class="actions"><button id="convert" disabled>図案に変換</button><button id="download" disabled>座標番号・色一覧付きPNGを保存</button></div>
+<div class="actions" style="border-top:1px solid #e5e5e5;padding-top:12px">
+<input id="projectName" type="text" maxlength="40" placeholder="保存名（任意・空欄なら日時のみ）" style="max-width:250px">
+<button id="saveProject" type="button" disabled>プロジェクトを保存</button>
+<button id="loadProjectButton" type="button">プロジェクトを読み込む</button>
+<input id="loadProjectFile" type="file" accept=".nigobeads,.json,application/json" style="display:none">
+<span id="saveStatus" class="note">変換後、自動保存が有効になります。</span>
+</div>
 <div id="status" class="status">2枚の画像を選択してください。</div>
 </section>
 <section class="panel">
@@ -119,6 +126,12 @@ const zoomSelect=document.getElementById('zoomSelect');
 const sourceViewToggle=document.getElementById('sourceViewToggle');
 let previewZoom='fit';
 let showingSource=false;
+let restoringProject=false;
+let autoSaveTimer=null;
+const saveStatusEl=document.getElementById('saveStatus');
+const saveProjectBtn=document.getElementById('saveProject');
+const loadProjectButton=document.getElementById('loadProjectButton');
+const loadProjectFile=document.getElementById('loadProjectFile');
 function loadImage(file){return new Promise((resolve,reject)=>{const u=URL.createObjectURL(file),im=new Image();im.onload=()=>{URL.revokeObjectURL(u);resolve(im)};im.onerror=reject;im.src=u})}
 async function refresh(){try{sourceImg=sourceInput.files[0]?await loadImage(sourceInput.files[0]):null;gridImg=gridInput.files[0]?await loadImage(gridInput.files[0]):null;convertBtn.disabled=!(sourceImg&&gridImg);statusEl.textContent=convertBtn.disabled?'2枚の画像を選択してください。':'画像を読み込みました。図案に変換できます。';}catch(e){statusEl.textContent='画像を読み込めませんでした。PNG/JPEG画像を確認してください。'}}
 sourceInput.addEventListener('change',refresh);gridInput.addEventListener('change',refresh);
@@ -293,11 +306,11 @@ function renderPattern(){
  sourceViewToggle.textContent=showingSource?'変換後の図案を見る':'元画像を見る';
  sourceViewToggle.classList.toggle('active',showingSource);
 }
-zoomSelect.addEventListener('change',()=>{previewZoom=zoomSelect.value;renderPattern()});
-gridToggle.addEventListener('click',()=>{showGrid=!showGrid;gridToggle.textContent=`マス目：${showGrid?'ON':'OFF'}`;gridToggle.classList.toggle('active',showGrid);renderPattern()});
-numberToggle.addEventListener('click',()=>{showNumbers=!showNumbers;numberToggle.textContent=`番号：${showNumbers?'ON':'OFF'}`;numberToggle.classList.toggle('active',showNumbers);renderPattern()});
-flipHBtn.addEventListener('click',()=>{flipHorizontal=!flipHorizontal;flipHBtn.classList.toggle('active',flipHorizontal);renderPattern()});
-flipVBtn.addEventListener('click',()=>{flipVertical=!flipVertical;flipVBtn.classList.toggle('active',flipVertical);renderPattern()});
+zoomSelect.addEventListener('change',()=>{previewZoom=zoomSelect.value;renderPattern();scheduleAutoSave()});
+gridToggle.addEventListener('click',()=>{showGrid=!showGrid;gridToggle.textContent=`マス目：${showGrid?'ON':'OFF'}`;gridToggle.classList.toggle('active',showGrid);renderPattern();scheduleAutoSave()});
+numberToggle.addEventListener('click',()=>{showNumbers=!showNumbers;numberToggle.textContent=`番号：${showNumbers?'ON':'OFF'}`;numberToggle.classList.toggle('active',showNumbers);renderPattern();scheduleAutoSave()});
+flipHBtn.addEventListener('click',()=>{flipHorizontal=!flipHorizontal;flipHBtn.classList.toggle('active',flipHorizontal);renderPattern();scheduleAutoSave()});
+flipVBtn.addEventListener('click',()=>{flipVertical=!flipVertical;flipVBtn.classList.toggle('active',flipVertical);renderPattern();scheduleAutoSave()});
 sourceViewToggle.addEventListener('click',()=>{showingSource=!showingSource;renderPattern()});
 
 // Shirobea公開ソースに登録されているNicoRate RGBデータ（173色）。
@@ -398,7 +411,8 @@ convertBtn.addEventListener('click',()=>{
  document.getElementById('count').textContent=`使用ビーズ色数：${new Set(beadSelection.values()).size}`;
  document.getElementById('cells').textContent=`総マス数：${grid.cols*grid.rows}`;
  renderPalette();
- downloadBtn.disabled=false;statusEl.textContent=`変換しました。\n格子検出：${grid.cols}列 × ${grid.rows}行（横ピッチ ${grid.pitchX.toFixed(2)}px／縦ピッチ ${grid.pitchY.toFixed(2)}px）\n差分周期検出強度：横 ${grid.qualityX.toFixed(1)}／縦 ${grid.qualityY.toFixed(1)}\n格子線位置の最大誤差：横 ${(grid.pitchErrorX*100).toFixed(1)}%／縦 ${(grid.pitchErrorY*100).toFixed(1)}%\n※元絵と格子画像の画素差から格子線を検出し、画像端を外枠としてマス数を算出しています。\n近似色確認：同じ候補はRGB距離6以内で自動統合、異なる候補のみRGB距離6以内で確認\nNicoRate照合：Shirobea登録RGB 173色をCIEDE2000で比較\n近似度％はΔE2000を換算したアプリ独自の参考値です。\n色ごとに管理番号を付与しました。`;
+ downloadBtn.disabled=false;saveProjectBtn.disabled=false;statusEl.textContent=`変換しました。\n格子検出：${grid.cols}列 × ${grid.rows}行（横ピッチ ${grid.pitchX.toFixed(2)}px／縦ピッチ ${grid.pitchY.toFixed(2)}px）\n差分周期検出強度：横 ${grid.qualityX.toFixed(1)}／縦 ${grid.qualityY.toFixed(1)}\n格子線位置の最大誤差：横 ${(grid.pitchErrorX*100).toFixed(1)}%／縦 ${(grid.pitchErrorY*100).toFixed(1)}%\n※元絵と格子画像の画素差から格子線を検出し、画像端を外枠としてマス数を算出しています。\n近似色確認：同じ候補はRGB距離6以内で自動統合、異なる候補のみRGB距離6以内で確認\nNicoRate照合：Shirobea登録RGB 173色をCIEDE2000で比較\n近似度％はΔE2000を換算したアプリ独自の参考値です。\n色ごとに管理番号を付与しました。`;
+ scheduleAutoSave();
  }catch(e){statusEl.textContent='変換できませんでした：'+e.message}
 });
 function rebuildColorGroups(){
@@ -488,7 +502,7 @@ function renderNearColorReview(){
    const a=rawColorGroups.find(g=>g.key===pair.aKey),b=rawColorGroups.find(g=>g.key===pair.bKey);
    if(!a||!b)return;
    const card=document.createElement('div');card.className='near-pair';
-   const side=(g)=>{const wrap=document.createElement('div');wrap.className='near-side';const sw=document.createElement('span');sw.className='color';sw.style.background=`rgb(${g.rgb.join(',')})`;const label=document.createElement('span');const owner=colorGroups.find(group=>group.members.some(member=>member.key===g.key));const managerNo=owner?owner.managerNo:'未割当';label.textContent=`色一覧 No.${managerNo} · RGB(${g.rgb.join(', ')}) · ${g.count}マス · ${g.candidates[0].number} ${g.candidates[0].name} · ΔE2000 ${g.candidates[0].deltaE.toFixed(2)} · 近似度 ${similarityPercent(g.candidates[0].deltaE).toFixed(1)}%`;wrap.append(sw,label);const keepBtn=document.createElement('button');keepBtn.type='button';keepBtn.textContent=keepRawColors[g.key]?'残す指定中':'この色を残す';keepBtn.className='keep';keepBtn.style.cssText='padding:5px 8px;font-size:11px;margin-top:5px';keepBtn.addEventListener('click',ev=>{ev.stopPropagation();if(keepRawColors[g.key])delete keepRawColors[g.key];else keepRawColors[g.key]=true;try{localStorage.setItem(keepStoreKey,JSON.stringify(keepRawColors))}catch(e){}rebuildColorGroups();renderPattern()});wrap.append(keepBtn);if(owner){wrap.style.cursor='pointer';wrap.title='クリックすると色一覧の該当番号をハイライト';wrap.addEventListener('click',()=>{selectedManagerNo=owner.managerNo;renderPattern();renderPalette()})}return wrap};
+   const side=(g)=>{const wrap=document.createElement('div');wrap.className='near-side';const sw=document.createElement('span');sw.className='color';sw.style.background=`rgb(${g.rgb.join(',')})`;const label=document.createElement('span');const owner=colorGroups.find(group=>group.members.some(member=>member.key===g.key));const managerNo=owner?owner.managerNo:'未割当';label.textContent=`色一覧 No.${managerNo} · RGB(${g.rgb.join(', ')}) · ${g.count}マス · ${g.candidates[0].number} ${g.candidates[0].name} · ΔE2000 ${g.candidates[0].deltaE.toFixed(2)} · 近似度 ${similarityPercent(g.candidates[0].deltaE).toFixed(1)}%`;wrap.append(sw,label);const keepBtn=document.createElement('button');keepBtn.type='button';keepBtn.textContent=keepRawColors[g.key]?'残す指定中':'この色を残す';keepBtn.className='keep';keepBtn.style.cssText='padding:5px 8px;font-size:11px;margin-top:5px';keepBtn.addEventListener('click',ev=>{ev.stopPropagation();if(keepRawColors[g.key])delete keepRawColors[g.key];else keepRawColors[g.key]=true;try{localStorage.setItem(keepStoreKey,JSON.stringify(keepRawColors))}catch(e){}rebuildColorGroups();renderPattern();scheduleAutoSave()});wrap.append(keepBtn);if(owner){wrap.style.cursor='pointer';wrap.title='クリックすると色一覧の該当番号をハイライト';wrap.addEventListener('click',()=>{selectedManagerNo=owner.managerNo;renderPattern();renderPalette()})}return wrap};
    const info=document.createElement('div');info.style.fontSize='12px';
    const sameCandidate=a.candidates[0].number===b.candidates[0].number;
    info.textContent=`RGB距離 ${pair.distance.toFixed(2)} ／ ビーズ候補：${sameCandidate?'同じ':'異なる'}（どちらも確認対象）`;
@@ -531,15 +545,15 @@ function renderFinalRareReview(){
  if(recommended){
    mergeCandidates.forEach(({t})=>{const o=document.createElement('option');o.value=t.key;o.textContent=`${t.candidates[0].number} ${t.candidates[0].name}｜${t.count}マス｜(${t.rgb.join(', ')})${t.key===recommended.t.key?'｜おすすめ':''}`;if(t.key===recommended.t.key)o.selected=true;select.append(o)});
  }else{const empty=document.createElement('option');empty.value='';empty.textContent='近い統合候補なし（独立色を推奨）';empty.selected=true;select.append(empty)}
- const merge=document.createElement('button');merge.textContent='統合';merge.addEventListener('click',()=>{if(!select.value)return;manualRareTargets[g.key]=select.value;try{localStorage.setItem(manualStoreKey,JSON.stringify(manualRareTargets))}catch(e){}rebuildColorGroups();renderPattern();statusEl.textContent='選択した統合先へ少数色を手動統合しました。'});
- const keep=document.createElement('button');keep.className='keep';keep.textContent='独立';keep.addEventListener('click',()=>{keepRawColors[g.key]=true;try{localStorage.setItem(keepStoreKey,JSON.stringify(keepRawColors))}catch(e){}rebuildColorGroups();renderPattern()});
+ const merge=document.createElement('button');merge.textContent='統合';merge.addEventListener('click',()=>{if(!select.value)return;manualRareTargets[g.key]=select.value;try{localStorage.setItem(manualStoreKey,JSON.stringify(manualRareTargets))}catch(e){}rebuildColorGroups();renderPattern();scheduleAutoSave();statusEl.textContent='選択した統合先へ少数色を手動統合しました。'});
+ const keep=document.createElement('button');keep.className='keep';keep.textContent='独立';keep.addEventListener('click',()=>{keepRawColors[g.key]=true;try{localStorage.setItem(keepStoreKey,JSON.stringify(keepRawColors))}catch(e){}rebuildColorGroups();renderPattern();scheduleAutoSave()});
  const loc=document.createElement('button');loc.className='keep';loc.textContent='使用場所';loc.addEventListener('click',()=>{const owner=colorGroups.find(c=>c.members.some(m=>m.key===g.key));if(owner){selectedManagerNo=selectedManagerNo===owner.managerNo?null:owner.managerNo;renderPattern();renderPalette()}});
  card.append(sw,info,select,merge,keep,loc);host.append(card)});
 }
 function setNearDecision(pair,decision){
  nearColorDecisions[pair.key]=decision;pair.decision=decision;
  try{localStorage.setItem(nearDecisionStoreKey,JSON.stringify(nearColorDecisions))}catch(e){statusEl.textContent='判断内容をブラウザーに保存できませんでした。'}
- selectedManagerNo=null;rebuildColorGroups();renderPattern();
+ selectedManagerNo=null;rebuildColorGroups();renderPattern();scheduleAutoSave();
 }
 
 function createRgbColorPicker(items,selectedNumber,onChoose,ariaLabel){
@@ -593,7 +607,7 @@ function renderPalette(){
      const conflict=colorGroups.find(other=>other.key!==g.key&&beadSelection.get(other.key)===value);
      if(conflict){statusEl.textContent=`そのビーズ番号は色一覧 No.${conflict.managerNo} に割り当て済みです。別の番号を選択してください。`;renderPalette();return}
      manualBeadSelection.set(g.key,value);
-     assignUniqueBeads();updatePatternFromSelections();renderPattern();renderPalette();
+     assignUniqueBeads();updatePatternFromSelections();renderPattern();renderPalette();scheduleAutoSave();
      document.getElementById('count').textContent=`使用ビーズ色数：${new Set(beadSelection.values()).size}`;
      statusEl.textContent=`色一覧 No.${g.managerNo} のビーズ番号を ${value} に手動設定しました。他の色は重複しないよう再調整しました。`;
    },`番号${g.managerNo}のビーズ色`);
@@ -681,5 +695,48 @@ downloadBtn.addEventListener('click',()=>{
  a.download='beads-pattern-with-coordinates-and-color-list.png';
  a.href=exportCanvas.toDataURL('image/png');a.click();
 });
+
+// --- プロジェクト保存・自動保存 ---
+const PROJECT_FORMAT='NIGO_BEADS_STUDIO_PROJECT';
+const PROJECT_VERSION=1;
+const AUTOSAVE_DB='NIGO_BEADS_STUDIO_AUTOSAVE';
+function openAutosaveDB(){return new Promise((resolve,reject)=>{const req=indexedDB.open(AUTOSAVE_DB,1);req.onupgradeneeded=()=>{if(!req.result.objectStoreNames.contains('projects'))req.result.createObjectStore('projects')};req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error)})}
+function fileToDataURL(file){return new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(r.result);r.onerror=()=>reject(r.error);r.readAsDataURL(file)})}
+function dataURLToFile(dataURL,name){const [meta,b64]=dataURL.split(',');const mime=(meta.match(/data:(.*?);base64/)||[])[1]||'image/png';const bin=atob(b64);const bytes=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)bytes[i]=bin.charCodeAt(i);return new File([bytes],name,{type:mime})}
+function currentManualChoices(){const out={};colorGroups.forEach(g=>{const n=manualBeadSelection.get(g.key);if(n)out[g.key]=n});return out}
+async function buildProjectData(){
+ const sf=sourceInput.files&&sourceInput.files[0],gf=gridInput.files&&gridInput.files[0];
+ if(!sf||!gf)throw new Error('元絵と格子画像の両方を読み込んでください。');
+ return {format:PROJECT_FORMAT,version:PROJECT_VERSION,savedAt:new Date().toISOString(),images:{source:{name:sf.name,data:await fileToDataURL(sf)},grid:{name:gf.name,data:await fileToDataURL(gf)}},settings:{nearColorDecisions,keepRawColors,manualRareTargets,manualBeadSelection:currentManualChoices(),showGrid,showNumbers,flipHorizontal,flipVertical,previewZoom,selectedManagerNo}};
+}
+async function writeAutoSave(data){const db=await openAutosaveDB();return new Promise((resolve,reject)=>{const tx=db.transaction('projects','readwrite');tx.objectStore('projects').put(data,'latest');tx.oncomplete=()=>{db.close();resolve()};tx.onerror=()=>{db.close();reject(tx.error)}})}
+async function readAutoSave(){const db=await openAutosaveDB();return new Promise((resolve,reject)=>{const tx=db.transaction('projects','readonly');const req=tx.objectStore('projects').get('latest');req.onsuccess=()=>resolve(req.result||null);req.onerror=()=>reject(req.error);tx.oncomplete=()=>db.close()})}
+function scheduleAutoSave(){if(restoringProject||!sourceInput.files?.[0]||!gridInput.files?.[0]||!lastColors)return;clearTimeout(autoSaveTimer);saveStatusEl.textContent='自動保存中…';autoSaveTimer=setTimeout(async()=>{try{const data=await buildProjectData();await writeAutoSave(data);saveStatusEl.textContent='自動保存済み '+new Date().toLocaleTimeString('ja-JP',{hour:'2-digit',minute:'2-digit'})}catch(e){saveStatusEl.textContent='自動保存できませんでした：'+e.message}},500)}
+async function applyProjectData(data){
+ if(!data||data.format!==PROJECT_FORMAT||!data.images?.source?.data||!data.images?.grid?.data)throw new Error('NIGO BEADS STUDIOの有効なプロジェクトファイルではありません。');
+ restoringProject=true;
+ try{
+  const settings=data.settings||{};
+  nearColorDecisions=settings.nearColorDecisions||{};keepRawColors=settings.keepRawColors||{};manualRareTargets=settings.manualRareTargets||{};
+  localStorage.setItem(nearDecisionStoreKey,JSON.stringify(nearColorDecisions));localStorage.setItem(keepStoreKey,JSON.stringify(keepRawColors));localStorage.setItem(manualStoreKey,JSON.stringify(manualRareTargets));
+  const sf=dataURLToFile(data.images.source.data,data.images.source.name||'source.png');const gf=dataURLToFile(data.images.grid.data,data.images.grid.name||'grid.png');
+  const dt1=new DataTransfer();dt1.items.add(sf);sourceInput.files=dt1.files;const dt2=new DataTransfer();dt2.items.add(gf);gridInput.files=dt2.files;
+  await refresh();
+  showGrid=settings.showGrid!==false;showNumbers=settings.showNumbers!==false;flipHorizontal=!!settings.flipHorizontal;flipVertical=!!settings.flipVertical;previewZoom=settings.previewZoom||'fit';zoomSelect.value=previewZoom;
+  gridToggle.textContent=`マス目：${showGrid?'ON':'OFF'}`;gridToggle.classList.toggle('active',showGrid);numberToggle.textContent=`番号：${showNumbers?'ON':'OFF'}`;numberToggle.classList.toggle('active',showNumbers);flipHBtn.classList.toggle('active',flipHorizontal);flipVBtn.classList.toggle('active',flipVertical);
+  convertBtn.click();
+  const choices=settings.manualBeadSelection||{};manualBeadSelection=new Map(Object.entries(choices));assignUniqueBeads();updatePatternFromSelections();renderPattern();renderPalette();
+  selectedManagerNo=settings.selectedManagerNo||null;if(selectedManagerNo){renderPattern();renderPalette()}
+  saveProjectBtn.disabled=false;downloadBtn.disabled=false;
+  saveStatusEl.textContent='プロジェクトを読み込みました。';
+ }finally{restoringProject=false}
+}
+function makeProjectFileName(projectName){const now=new Date();const stamp=[now.getFullYear(),String(now.getMonth()+1).padStart(2,'0'),String(now.getDate()).padStart(2,'0')].join('')+'_'+[String(now.getHours()).padStart(2,'0'),String(now.getMinutes()).padStart(2,'0'),String(now.getSeconds()).padStart(2,'0')].join('');const base=(projectName||'').replace(/[\\/:*?"<>|]/g,'_').trim().replace(/[. ]+$/,'');return `NIGO_BEADS_STUDIO_${base?base+'_':''}${stamp}.nigobeads`;}
+saveProjectBtn.addEventListener('click',async()=>{try{const data=await buildProjectData();const blob=new Blob([JSON.stringify(data)],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=makeProjectFileName(document.getElementById('projectName').value);a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);saveStatusEl.textContent='プロジェクトファイルを保存しました。';}catch(e){saveStatusEl.textContent='保存できませんでした：'+e.message}});
+loadProjectButton.addEventListener('click',()=>loadProjectFile.click());
+loadProjectFile.addEventListener('change',async()=>{const file=loadProjectFile.files?.[0];if(!file)return;try{const data=JSON.parse(await file.text());await applyProjectData(data)}catch(e){saveStatusEl.textContent='読み込みに失敗しました：'+e.message}finally{loadProjectFile.value=''}});
+window.addEventListener('beforeunload',()=>{if(!sourceInput.files?.[0]||!gridInput.files?.[0]||!lastColors)return;try{const sf=sourceInput.files[0],gf=gridInput.files[0];const record={format:PROJECT_FORMAT,version:PROJECT_VERSION,settings:{nearColorDecisions,keepRawColors,manualRareTargets,manualBeadSelection:currentManualChoices(),showGrid,showNumbers,flipHorizontal,flipVertical,previewZoom,selectedManagerNo},imagesMeta:{source:sf.name,grid:gf.name}};localStorage.setItem('nigoBeadsA_lastSessionMeta',JSON.stringify(record))}catch(e){}});
+(async()=>{try{const data=await readAutoSave();if(data){await applyProjectData(data);saveStatusEl.textContent='前回の自動保存データを復元しました。'}}catch(e){saveStatusEl.textContent='自動保存データを復元できませんでした：'+e.message}})();
+
 </script>
 </body></html>
