@@ -6,7 +6,7 @@
 <title>NIGO BEADS STUDIO - Prototype 7.0</title>
 <style>
 :root{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;color:#222;background:#f4f5f7}
-*{box-sizing:border-box}body{margin:0}header{background:#24104f;color:#fff;padding:18px 20pxAC}
+*{box-sizing:border-box}body{margin:0}header{background:#24104f;color:#fff;padding:18px 20px}
 header h1{font-size:20px;margin:0 0 4px}header p{margin:0;color:#ddd;font-size:13px}
 main{max-width:1100px;margin:20px auto;padding:0 14px}
 .panel{background:white;border:1px solid #ddd;border-radius:12px;padding:16px;margin-bottom:14px}
@@ -800,7 +800,29 @@ async function applyProjectData(data){
  }finally{restoringProject=false}
 }
 function makeProjectFileName(projectName){const now=new Date();const stamp=[now.getFullYear(),String(now.getMonth()+1).padStart(2,'0'),String(now.getDate()).padStart(2,'0')].join('')+'_'+[String(now.getHours()).padStart(2,'0'),String(now.getMinutes()).padStart(2,'0'),String(now.getSeconds()).padStart(2,'0')].join('');const base=(projectName||'').replace(/[\\/:*?"<>|]/g,'_').trim().replace(/[. ]+$/,'');return `NIGO_BEADS_STUDIO_${base?base+'_':''}${stamp}.nigobeads`;}
-saveProjectBtn.addEventListener('click',async()=>{try{const data=await buildProjectData();const blob=new Blob([JSON.stringify(data)],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=makeProjectFileName(document.getElementById('projectName').value);a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);saveStatusEl.textContent='プロジェクトファイルを保存しました。';}catch(e){saveStatusEl.textContent='保存できませんでした：'+e.message}});
+saveProjectBtn.addEventListener('click',async()=>{
+ try{
+  const data=await buildProjectData();
+  const blob=new Blob([JSON.stringify(data)],{type:'application/json'});
+  const suggestedName=makeProjectFileName(document.getElementById('projectName').value);
+  if(window.showSaveFilePicker){
+   const handle=await window.showSaveFilePicker({
+    suggestedName,
+    types:[{description:'NIGO BEADS STUDIO プロジェクト',accept:{'application/json':['.nigobeads']}}]
+   });
+   const writable=await handle.createWritable();
+   await writable.write(blob);
+   await writable.close();
+   saveStatusEl.textContent='指定した場所にプロジェクトを保存しました。';
+  }else{
+   const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=suggestedName;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+   saveStatusEl.textContent='このブラウザは保存場所の選択に対応していないため、通常のダウンロードで保存しました。';
+  }
+ }catch(e){
+  if(e&&e.name==='AbortError'){saveStatusEl.textContent='保存をキャンセルしました。';return;}
+  saveStatusEl.textContent='保存できませんでした：'+(e.message||e);
+ }
+});
 loadProjectButton.addEventListener('click',()=>loadProjectFile.click());
 loadProjectFile.addEventListener('change',async()=>{const file=loadProjectFile.files?.[0];if(!file)return;try{const data=JSON.parse(await file.text());await applyProjectData(data)}catch(e){saveStatusEl.textContent='読み込みに失敗しました：'+e.message}finally{loadProjectFile.value=''}});
 window.addEventListener('beforeunload',()=>{if(!sourceInput.files?.[0]||!gridInput.files?.[0]||!lastColors)return;try{const sf=sourceInput.files[0],gf=gridInput.files[0];const record={format:PROJECT_FORMAT,version:PROJECT_VERSION,settings:{nearColorDecisions,keepRawColors,manualRareTargets,manualBeadSelection:currentManualChoices(),showGrid,showNumbers,flipHorizontal,flipVertical,previewZoom,selectedManagerNo},imagesMeta:{source:sf.name,grid:gf.name}};localStorage.setItem('nigoBeadsA_lastSessionMeta',JSON.stringify(record))}catch(e){}});
