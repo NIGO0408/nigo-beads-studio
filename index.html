@@ -70,10 +70,7 @@ button:disabled{opacity:.45;cursor:not-allowed}.actions{display:flex;gap:10px;al
 <p class="note">2枚は同じイラスト・同じ縦横比で用意してください。格子画像は黒など、背景や絵と区別しやすい線がおすすめです。</p>
 <div class="actions"><button id="convert" disabled>図案に変換</button><button id="download" disabled>座標番号・色一覧付きPNGを保存</button></div>
 <div style="border-top:1px solid #e5e5e5;padding-top:12px;margin-top:12px">
-<div class="note" style="margin-bottom:5px"><strong>プロジェクトの保存名（任意）</strong></div>
-<div class="note" style="margin-bottom:8px">名前を入力すると図案名付きで保存されます。空欄の場合は保存日時のみで自動命名します。</div>
 <div class="actions" style="margin-top:0">
-<input id="projectName" type="text" maxlength="40" placeholder="例：完成版" aria-label="プロジェクトの保存名" style="width:250px;max-width:100%;padding:9px;border:1px solid #bbb;border-radius:6px">
 <button id="saveProject" type="button" disabled>プロジェクトを保存</button>
 <button id="loadProjectButton" type="button">プロジェクトを読み込む</button>
 <input id="loadProjectFile" type="file" accept=".nigobeads,.json,application/json" style="display:none">
@@ -799,12 +796,12 @@ async function applyProjectData(data){
   saveStatusEl.textContent='プロジェクトを読み込みました。';
  }finally{restoringProject=false}
 }
-function makeProjectFileName(projectName){const now=new Date();const stamp=[now.getFullYear(),String(now.getMonth()+1).padStart(2,'0'),String(now.getDate()).padStart(2,'0')].join('')+'_'+[String(now.getHours()).padStart(2,'0'),String(now.getMinutes()).padStart(2,'0'),String(now.getSeconds()).padStart(2,'0')].join('');const base=(projectName||'').replace(/[\\/:*?"<>|]/g,'_').trim().replace(/[. ]+$/,'');return `NIGO_BEADS_STUDIO_${base?base+'_':''}${stamp}.nigobeads`;}
+function makeProjectFileName(){const now=new Date();const stamp=[now.getFullYear(),String(now.getMonth()+1).padStart(2,'0'),String(now.getDate()).padStart(2,'0')].join('')+'_'+[String(now.getHours()).padStart(2,'0'),String(now.getMinutes()).padStart(2,'0'),String(now.getSeconds()).padStart(2,'0')].join('');return `NIGO_BEADS_STUDIO_${stamp}.nigobeads`;}
 saveProjectBtn.addEventListener('click',async()=>{
  try{
   const data=await buildProjectData();
   const blob=new Blob([JSON.stringify(data)],{type:'application/json'});
-  const suggestedName=makeProjectFileName(document.getElementById('projectName').value);
+  const suggestedName=makeProjectFileName();
   if(window.showSaveFilePicker){
    const handle=await window.showSaveFilePicker({
     suggestedName,
