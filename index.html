@@ -60,7 +60,7 @@ button:disabled{opacity:.45;cursor:not-allowed}.actions{display:flex;gap:10px;al
 </style>
 </head>
 <body>
-<header><h1>NIGO BEADS STUDIO</h1><p>アイロンビーズ図案メーカー｜試作版 7.0（CIEDE2000色照合・手動変更）</p></header>
+<header><h1>NIGO BEADS STUDIO</h1><p>アイロンビーズ図案メーカー｜試作版 7.0（A-2中央1画素抽出テスト）</p></header>
 <main>
 <section class="panel">
 <h2>1. 画像を読み込む</h2>
@@ -83,6 +83,8 @@ button:disabled{opacity:.45;cursor:not-allowed}.actions{display:flex;gap:10px;al
 <label>横のマス数<input id="virtualCols" type="number" min="1" max="1000" step="1" placeholder="例：32"></label>
 <label>縦のマス数<input id="virtualRows" type="number" min="1" max="1000" step="1" placeholder="例：40"></label>
 <span class="note">元絵全体を指定した縦横のマス数に合わせます。画像は切り取らず、マスの縦横比が変わる場合があります。</span>
+<div id="virtualGridRecommendation" class="note" style="flex-basis:100%;margin-top:2px">元画像を読み込むと、縦横比に合ったマス数を推奨します。</div>
+<button id="applyGridRecommendation" type="button" style="display:none">推奨マス数を入力</button>
 </div>
 <p class="note" id="inputModeNote">2枚は同じイラスト・同じ縦横比で用意してください。格子画像は黒など、背景や絵と区別しやすい線がおすすめです。</p>
 <div class="actions"><button id="convert" disabled>図案に変換</button><button id="download" disabled>座標番号・色一覧付きPNGを保存</button></div>
@@ -127,6 +129,8 @@ button:disabled{opacity:.45;cursor:not-allowed}.actions{display:flex;gap:10px;al
 <script>
 const sourceInput=document.getElementById('sourceFile'), gridInput=document.getElementById('gridFile');
 const inputModeSelect=document.getElementById('inputMode'),gridUploadLabel=document.getElementById('gridUploadLabel'),virtualGridSettings=document.getElementById('virtualGridSettings'),virtualColsInput=document.getElementById('virtualCols'),virtualRowsInput=document.getElementById('virtualRows'),inputModeNote=document.getElementById('inputModeNote');
+const virtualGridRecommendation=document.getElementById('virtualGridRecommendation'),applyGridRecommendationBtn=document.getElementById('applyGridRecommendation');
+let recommendedVirtualCols=null,recommendedVirtualRows=null;
 let inputMode='two';
 const convertBtn=document.getElementById('convert'), downloadBtn=document.getElementById('download');
 const statusEl=document.getElementById('status'), canvas=document.getElementById('result'), ctx=canvas.getContext('2d',{willReadFrequently:true});
@@ -153,9 +157,29 @@ const saveProjectBtn=document.getElementById('saveProject');
 const loadProjectButton=document.getElementById('loadProjectButton');
 const loadProjectFile=document.getElementById('loadProjectFile');
 function loadImage(file){return new Promise((resolve,reject)=>{const u=URL.createObjectURL(file),im=new Image();im.onload=()=>{URL.revokeObjectURL(u);resolve(im)};im.onerror=reject;im.src=u})}
+function updateVirtualGridRecommendation(){
+ if(!sourceImg){virtualGridRecommendation.textContent='元画像を読み込むと、縦横比に合ったマス数を推奨します。';applyGridRecommendationBtn.style.display='none';recommendedVirtualCols=recommendedVirtualRows=null;return}
+ const w=sourceImg.naturalWidth||sourceImg.width,h=sourceImg.naturalHeight||sourceImg.height;
+ const cols=Number(virtualColsInput.value),rows=Number(virtualRowsInput.value);
+ const hasCols=Number.isInteger(cols)&&cols>0,hasRows=Number.isInteger(rows)&&rows>0;
+ if(!hasCols&&!hasRows){virtualGridRecommendation.textContent=`元画像サイズ：${w}×${h}px（縦横比 ${ (w/h).toFixed(4) }）。横または縦のマス数を入力すると、もう一方の推奨値を計算します。`;applyGridRecommendationBtn.style.display='none';recommendedVirtualCols=recommendedVirtualRows=null;return}
+ if(hasCols){recommendedVirtualCols=cols;recommendedVirtualRows=Math.max(1,Math.round(cols*h/w));}
+ else{recommendedVirtualRows=rows;recommendedVirtualCols=Math.max(1,Math.round(rows*w/h));}
+ const pitchX=w/recommendedVirtualCols,pitchY=h/recommendedVirtualRows;
+ const mismatch=Math.abs(pitchX/pitchY-1)*100;
+ const isComplete=hasCols&&hasRows;
+ const matches=isComplete&&cols===recommendedVirtualCols&&rows===recommendedVirtualRows;
+ if(matches){virtualGridRecommendation.textContent=`推奨値と一致しています：横 ${recommendedVirtualCols} × 縦 ${recommendedVirtualRows}（1マス約 ${pitchX.toFixed(2)} × ${pitchY.toFixed(2)}px）`;applyGridRecommendationBtn.style.display='none';return}
+ let message=`画像比率からの推奨：横 ${recommendedVirtualCols} × 縦 ${recommendedVirtualRows}（1マス約 ${pitchX.toFixed(2)} × ${pitchY.toFixed(2)}px）`;
+ if(isComplete){const currentPitchX=w/cols,currentPitchY=h/rows;const currentMismatch=Math.abs(currentPitchX/currentPitchY-1)*100;message+=`。現在の指定は横 ${cols} × 縦 ${rows} で、マスの縦横比の差は約 ${currentMismatch.toFixed(1)}%です。`;}
+ else message+='。この推奨値を使う場合は下のボタンを押してください。';
+ if(mismatch>1)message+=' 推奨値でも画像サイズの端数により、完全な正方形にはなりません。';
+ virtualGridRecommendation.textContent=message;applyGridRecommendationBtn.style.display='inline-block';
+}
 function updateInputModeUI(){inputMode=inputModeSelect.value;const virtual=inputMode==='virtual';gridUploadLabel.style.display=virtual?'none':'';virtualGridSettings.style.display=virtual?'flex':'none';inputModeNote.textContent=virtual?'元絵全体を指定した横・縦のマス数に均等分割します。画像の切り取りは行いません。':'2枚は同じイラスト・同じ縦横比で用意してください。格子画像は黒など、背景や絵と区別しやすい線がおすすめです。';refresh()}
-async function refresh(){try{sourceImg=sourceInput.files[0]?await loadImage(sourceInput.files[0]):null;gridImg=inputMode==='two'&&gridInput.files[0]?await loadImage(gridInput.files[0]):null;const virtualReady=inputMode==='virtual'&&sourceImg&&Number.isInteger(Number(virtualColsInput.value))&&Number(virtualColsInput.value)>0&&Number.isInteger(Number(virtualRowsInput.value))&&Number(virtualRowsInput.value)>0;convertBtn.disabled=inputMode==='virtual'?!virtualReady:!(sourceImg&&gridImg);statusEl.textContent=convertBtn.disabled?(inputMode==='virtual'?'元絵を選択し、横・縦のマス数を入力してください。':'2枚の画像を選択してください。'):'画像を読み込みました。図案に変換できます。';}catch(e){statusEl.textContent='画像を読み込めませんでした。PNG/JPEG画像を確認してください。'}}
+async function refresh(){try{sourceImg=sourceInput.files[0]?await loadImage(sourceInput.files[0]):null;gridImg=inputMode==='two'&&gridInput.files[0]?await loadImage(gridInput.files[0]):null;updateVirtualGridRecommendation();const virtualReady=inputMode==='virtual'&&sourceImg&&Number.isInteger(Number(virtualColsInput.value))&&Number(virtualColsInput.value)>0&&Number.isInteger(Number(virtualRowsInput.value))&&Number(virtualRowsInput.value)>0;convertBtn.disabled=inputMode==='virtual'?!virtualReady:!(sourceImg&&gridImg);statusEl.textContent=convertBtn.disabled?(inputMode==='virtual'?'元絵を選択し、横・縦のマス数を入力してください。':'2枚の画像を選択してください。'):'画像を読み込みました。図案に変換できます。';}catch(e){statusEl.textContent='画像を読み込めませんでした。PNG/JPEG画像を確認してください。'}}
 sourceInput.addEventListener('change',refresh);gridInput.addEventListener('change',refresh);inputModeSelect.addEventListener('change',updateInputModeUI);virtualColsInput.addEventListener('input',refresh);virtualRowsInput.addEventListener('input',refresh);
+applyGridRecommendationBtn.addEventListener('click',()=>{if(!recommendedVirtualCols||!recommendedVirtualRows)return;virtualColsInput.value=recommendedVirtualCols;virtualRowsInput.value=recommendedVirtualRows;refresh()});
 function imageData(im){const c=document.createElement('canvas');c.width=im.naturalWidth;c.height=im.naturalHeight;const x=c.getContext('2d',{willReadFrequently:true});x.drawImage(im,0,0);return {data:x.getImageData(0,0,c.width,c.height).data,w:c.width,h:c.height}}
 
 // 元絵と格子画像を画素単位で比較し、格子線によって変化した周期成分を検出する。
@@ -318,6 +342,12 @@ function detectGridFromPair(source,grid){
    }
  }
 }
+function sampleCenterPixel(d,x,y){
+ const px=Math.max(0,Math.min(d.w-1,Math.round(x)));
+ const py=Math.max(0,Math.min(d.h-1,Math.round(y)));
+ const i=(py*d.w+px)*4;
+ return [d.data[i],d.data[i+1],d.data[i+2]];
+}
 function sampleMedian3x3(d,x,y){
  const rs=[],gs=[],bs=[];
  const cx=Math.round(x),cy=Math.round(y);
@@ -474,7 +504,7 @@ convertBtn.addEventListener('click',()=>{
  for(let y=0;y<grid.rows;y++){let row=[];for(let x=0;x<grid.cols;x++){
  const gx=(grid.xs[x]+grid.xs[x+1])/2,gy=(grid.ys[y]+grid.ys[y+1])/2;
  const sx=inputMode==='virtual'?gx:gx*sd.w/gd.w,sy=inputMode==='virtual'?gy:gy*sd.h/gd.h;
- row.push(sampleMedian3x3(sd,sx,sy));
+ row.push(inputMode==='virtual'?sampleCenterPixel(sd,sx,sy):sampleMedian3x3(sd,sx,sy));
  }rawColors.push(row)}
  // まず完全一致するRGBを集計し、近似色の扱いは下で候補ビーズ番号も含めて判定する。
  sourceColors=rawColors.map(row=>row.map(rgb=>[...rgb]));
@@ -838,12 +868,25 @@ async function applyProjectData(data){
  }finally{restoringProject=false}
 }
 function makeProjectFileName(){const now=new Date();const stamp=[now.getFullYear(),String(now.getMonth()+1).padStart(2,'0'),String(now.getDate()).padStart(2,'0')].join('')+'_'+[String(now.getHours()).padStart(2,'0'),String(now.getMinutes()).padStart(2,'0'),String(now.getSeconds()).padStart(2,'0')].join('');return `NIGO_BEADS_STUDIO_${stamp}.nigobeads`;}
+function downloadProjectBlob(blob,fileName){
+ const url=URL.createObjectURL(blob);
+ const a=document.createElement('a');
+ a.href=url;a.download=fileName;
+ document.body.appendChild(a);a.click();a.remove();
+ setTimeout(()=>URL.revokeObjectURL(url),1500);
+}
 saveProjectBtn.addEventListener('click',async()=>{
+ let blob,suggestedName;
  try{
   const data=await buildProjectData();
-  const blob=new Blob([JSON.stringify(data)],{type:'application/json'});
-  const suggestedName=makeProjectFileName();
-  if(window.showSaveFilePicker){
+  blob=new Blob([JSON.stringify(data)],{type:'application/json'});
+  suggestedName=makeProjectFileName();
+ }catch(e){
+  saveStatusEl.textContent='保存データを作成できませんでした：'+(e.message||e);
+  return;
+ }
+ if(window.showSaveFilePicker){
+  try{
    const handle=await window.showSaveFilePicker({
     suggestedName,
     types:[{description:'NIGO BEADS STUDIO プロジェクト',accept:{'application/json':['.nigobeads']}}]
@@ -852,12 +895,17 @@ saveProjectBtn.addEventListener('click',async()=>{
    await writable.write(blob);
    await writable.close();
    saveStatusEl.textContent='指定した場所にプロジェクトを保存しました。';
-  }else{
-   const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=suggestedName;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
-   saveStatusEl.textContent='このブラウザは保存場所の選択に対応していないため、通常のダウンロードで保存しました。';
+   return;
+  }catch(e){
+   if(e&&e.name==='AbortError'){saveStatusEl.textContent='保存をキャンセルしました。';return;}
+   // 埋め込み表示などで保存ダイアログが拒否された場合は、通常のダウンロードへ切り替える。
+   console.warn('保存ダイアログを利用できないため、通常ダウンロードに切り替えます。',e);
   }
+ }
+ try{
+  downloadProjectBlob(blob,suggestedName);
+  saveStatusEl.textContent='保存ダイアログを利用できないため、通常のダウンロードで保存しました。';
  }catch(e){
-  if(e&&e.name==='AbortError'){saveStatusEl.textContent='保存をキャンセルしました。';return;}
   saveStatusEl.textContent='保存できませんでした：'+(e.message||e);
  }
 });
