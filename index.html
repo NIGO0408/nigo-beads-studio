@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>NIGO BEADS STUDIO - A-7.5.2 統合履歴折りたたみ・図案ジャンプ対応</title>
+<title>NIGO BEADS STUDIO - A-7.5.12 図案画像の任意保存対応（ローカル検証用）</title>
 <style>
 :root{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;color:#222;background:#f4f5f7}
 *{box-sizing:border-box}body{margin:0}header{background:#24104f;color:#fff;padding:18px 20px}
@@ -81,7 +81,7 @@ button:disabled{opacity:.45;cursor:not-allowed}.actions{display:flex;gap:10px;al
 </style>
 </head>
 <body>
-<header><h1>NIGO BEADS STUDIO</h1><p>アイロンビーズ図案メーカー｜試作版 7.0（A-7.5.10 色選択解除・直前色再選択）</p></header>
+<header><h1>NIGO BEADS STUDIO</h1><p>アイロンビーズ図案メーカー｜試作版 7.0（A-7.5.12 図案画像の任意保存対応・ローカル検証用）</p></header>
 <main>
 <section class="panel">
 <h2>1. 画像を読み込む</h2>
@@ -291,23 +291,38 @@ function detectAxisFromPair(source,grid,axis){
  const maxLag=Math.min(60,Math.floor(n/4));
  const ac=new Float64Array(maxLag+1);
  let maxAc=-Infinity;
- for(let lag=5;lag<maxLag;lag++){
+ for(let lag=2;lag<maxLag;lag++){
    let sum=0;
    for(let i=0;i<n-lag;i++)sum+=centered[i]*centered[i+lag];
    ac[lag]=sum/energy;
    if(ac[lag]>maxAc)maxAc=ac[lag];
  }
- // 倍周期を避け、最も強い周期の75%以上を持つ最初の局所ピークを基本ピッチとする。
+ // 約2px以上の細かな格子にも対応する。最も強い周期の75%以上を持つ最初の局所ピークを基本ピッチとする。
  let basePitch=0;
- for(let lag=6;lag<maxLag-1;lag++){
+ for(let lag=2;lag<maxLag-1;lag++){
    if(ac[lag]>=ac[lag-1]&&ac[lag]>ac[lag+1]&&ac[lag]>=maxAc*.75){basePitch=lag;break;}
  }
  if(!basePitch||maxAc<.15)throw Error('格子の周期を特定できません。格子画像を確認してください。');
- // 格子画像はキャンバス全体に重ねられている前提。画像端を外枠とし、周期からマス数を推定する。
- const cells=Math.round((n-1)/basePitch);
- if(cells<4)throw Error('格子数を特定できません。');
- const pitch=(n-1)/cells;
- if(Math.abs(pitch-basePitch)>.45)throw Error('格子周期と画像端の位置が一致しません。画像の余白やサイズを確認してください。');
+ // 格子画像はキャンバス全体に重ねられている前提。画像端を外枠とする。
+ // 画像幅が格子数×整数ピッチにならない場合に備え、周期の整数丸めだけで
+ // マス数を決めず、端点間に収まる候補マス数を実際の差分ピークで比較する。
+ const estimatedCells=Math.round((n-1)/basePitch);
+ if(estimatedCells<4)throw Error('格子数を特定できません。');
+ const searchRange=Math.max(3,Math.ceil(estimatedCells*.15));
+ let cells=0,pitch=0,bestCellScore=-Infinity;
+ for(let candidate=Math.max(4,estimatedCells-searchRange);candidate<=estimatedCells+searchRange;candidate++){
+   const candidatePitch=(n-1)/candidate;
+   const radius=0;
+   let score=0;
+   for(let cell=1;cell<candidate;cell++){
+     const center=Math.round(cell*candidatePitch);let peak=-Infinity;
+     for(let p=Math.max(1,center-radius);p<=Math.min(n-2,center+radius);p++)if(high[p]>peak)peak=high[p];
+     score+=peak;
+   }
+   score/=Math.max(1,candidate-1);
+   if(score>bestCellScore){bestCellScore=score;cells=candidate;pitch=candidatePitch;}
+ }
+ if(!cells||bestCellScore<=0)throw Error('格子数を特定できません。');
  const deviations=[];
  const lines=[0];
  const noiseMedian=medianValue(high);
@@ -317,7 +332,8 @@ function detectAxisFromPair(source,grid,axis){
  for(let cell=1;cell<cells;cell++){
    const expected=cell*pitch;
    const center=Math.round(expected);
-   const radius=Math.max(2,Math.ceil(pitch*.25));
+   // ピッチ約4pxでは±2pxの探索範囲が隣の格子線と重なるため、探索幅をピッチに比例させる。
+   const radius=Math.max(1,Math.floor(pitch*.20));
    const from=Math.max(1,center-radius),to=Math.min(n-2,center+radius);
    let chosen=from,peak=-Infinity;
    for(let p=from;p<=to;p++)if(high[p]>peak){peak=high[p];chosen=p;}
@@ -359,7 +375,7 @@ function detectAxisLegacy(scores){
  const maxLag=Math.min(60,Math.floor(n/4)),ac=new Float64Array(maxLag+1);
  for(let lag=1;lag<=maxLag;lag++){let sum=0;for(let i=0;i<n-lag;i++)sum+=centered[i]*centered[i+lag];ac[lag]=sum/energy;}
  let basePitch=0;
- for(let lag=5;lag<maxLag;lag++)if(ac[lag]>=ac[lag-1]&&ac[lag]>ac[lag+1]&&ac[lag]>.28){basePitch=lag;break;}
+ for(let lag=2;lag<maxLag;lag++)if(ac[lag]>=ac[lag-1]&&ac[lag]>ac[lag+1]&&ac[lag]>.28){basePitch=lag;break;}
  if(!basePitch)throw Error('格子の基本間隔を特定できません。');
  let bestScore=-Infinity,bestPitch=basePitch,bestPhase=0;
  for(let pitch=basePitch-.65;pitch<=basePitch+.6501;pitch+=.025){
@@ -372,7 +388,8 @@ function detectAxisLegacy(scores){
  const lines=[];
  for(let pos=bestPhase;pos<n;pos+=bestPitch){
    const c=Math.round(pos);let chosen=c,peak=-1;
-   for(let k=-2;k<=2;k++){const at=c+k;if(at>=0&&at<n&&scores[at]>peak){peak=scores[at];chosen=at;}}
+   const radius=Math.max(1,Math.floor(bestPitch*.20));
+   for(let k=-radius;k<=radius;k++){const at=c+k;if(at>=0&&at<n&&scores[at]>peak){peak=scores[at];chosen=at;}}
    if(!lines.length||chosen-lines[lines.length-1]>=bestPitch*.65)lines.push(chosen);
  }
  if(lines.length<4)throw Error('格子線を十分に検出できません。');
@@ -1087,7 +1104,7 @@ canvas.addEventListener('click',event=>{
  if(target)target.scrollIntoView({behavior:'smooth',block:'center'});
 });
 
-downloadBtn.addEventListener('click',()=>{
+downloadBtn.addEventListener('click',async()=>{
  if(!lastColors||!colorGroups.length)return;
  const rows=lastColors.length,cols=lastColors[0].length,cell=24;
  const marginLeft=42,marginRight=18,marginTop=82,marginBottom=24;
@@ -1139,9 +1156,31 @@ downloadBtn.addEventListener('click',()=>{
    exportCtx.fillText(`${bead.number} ${bead.name} / ${item.count}個 / 図案No.${managerNos.join(',')}`,x+26,y+14,legendColumnWidth-32);
  });
 
+ const suggestedName='NIGO_BEADS_STUDIO_図案_'+cols+'x'+rows+'.png';
+ const pngBlob=await new Promise(resolve=>exportCanvas.toBlob(resolve,'image/png'));
+ if(!pngBlob){statusEl.textContent='PNG画像を作成できませんでした。';return;}
+ if(window.showSaveFilePicker){
+  try{
+   const handle=await window.showSaveFilePicker({
+    suggestedName,
+    types:[{description:'PNG画像',accept:{'image/png':['.png']}}]
+   });
+   const writable=await handle.createWritable();
+   await writable.write(pngBlob);
+   await writable.close();
+   statusEl.textContent='指定した場所に図案画像を保存しました。';
+   return;
+  }catch(e){
+   if(e&&e.name==='AbortError'){statusEl.textContent='図案画像の保存をキャンセルしました。';return;}
+   console.warn('保存ダイアログを利用できないため、通常ダウンロードに切り替えます。',e);
+  }
+ }
+ const url=URL.createObjectURL(pngBlob);
  const a=document.createElement('a');
- a.download='beads-pattern-with-coordinates-and-color-list.png';
- a.href=exportCanvas.toDataURL('image/png');a.click();
+ a.href=url;a.download=suggestedName;
+ document.body.appendChild(a);a.click();a.remove();
+ setTimeout(()=>URL.revokeObjectURL(url),1500);
+ statusEl.textContent='保存ダイアログを利用できないため、通常のダウンロードで保存しました。';
 });
 
 // --- プロジェクト保存・自動保存 ---
