@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>NIGO BEADS STUDIO - A-7.5.12 図案画像の任意保存対応（ローカル検証用）</title>
+<title>NIGO BEADS STUDIO - A-7.5.14 元絵・図案の共通セル表示（ローカル検証用）</title>
 <style>
 :root{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;color:#222;background:#f4f5f7}
 *{box-sizing:border-box}body{margin:0}header{background:#24104f;color:#fff;padding:18px 20px}
@@ -81,7 +81,7 @@ button:disabled{opacity:.45;cursor:not-allowed}.actions{display:flex;gap:10px;al
 </style>
 </head>
 <body>
-<header><h1>NIGO BEADS STUDIO</h1><p>アイロンビーズ図案メーカー｜試作版 7.0（A-7.5.12 図案画像の任意保存対応・ローカル検証用）</p></header>
+<header><h1>NIGO BEADS STUDIO</h1><p>アイロンビーズ図案メーカー｜試作版 7.0（A-7.5.14 元絵・図案の共通セル表示・ローカル検証用）</p></header>
 <main>
 <section class="panel">
 <h2>1. 画像を読み込む</h2>
@@ -187,7 +187,7 @@ function hideProcessing(){
 }
 function nextPaint(){return new Promise(resolve=>requestAnimationFrame(()=>setTimeout(resolve,40)));}
 
-let sourceImg=null,gridImg=null,lastColors=null,lastNumbers=null,sourceColors=null,colorGroups=[],beadSelection=new Map(),manualBeadSelection=new Map(),mergeHistory=[],pendingProjectMergeHistory=null,rawColorGroups=[],nearColorPairs=[],autoMergePairs=[];
+let sourceImg=null,gridImg=null,lastColors=null,lastNumbers=null,sourceColors=null,sourceGridXs=null,sourceGridYs=null,colorGroups=[],beadSelection=new Map(),manualBeadSelection=new Map(),mergeHistory=[],pendingProjectMergeHistory=null,rawColorGroups=[],nearColorPairs=[],autoMergePairs=[];
 const nearDecisionStoreKey="nigoBeadsA745_NearColorDecisions_v1";
 let managerBeadMap=new Map();
 let nearColorDecisions={};
@@ -448,9 +448,28 @@ function drawPattern(targetCtx,highlightManagerNo=null,withCoordinates=false,ori
  targetCtx.canvas.width=cols*cell+left;targetCtx.canvas.height=rows*cell+top;
  targetCtx.fillStyle='#fff';targetCtx.fillRect(0,0,targetCtx.canvas.width,targetCtx.canvas.height);
  targetCtx.imageSmoothingEnabled=false;
- if(originalView&&sourceImg){
-   targetCtx.save();
-   targetCtx.translate(left,top);
+ if(originalView&&sourceColors&&sourceColors.length===rows&&sourceColors[0]?.length===cols){
+   // 元絵表示も、変換図案と同じ「1マス＝1色」の共通セルデータから描画する。
+   // 元画像のセル内ピクセルを再拡大しないため、切り替え時に輪郭やドットが膨張・縮小しない。
+   for(let y=0;y<rows;y++)for(let x=0;x<cols;x++){
+     const sx=flipHorizontal?cols-1-x:x,sy=flipVertical?rows-1-y:y;
+     const color=sourceColors[sy][sx];
+     targetCtx.fillStyle=`rgb(${color.join(',')})`;
+     targetCtx.fillRect(left+x*cell,top+y*cell,cell,cell);
+     if(showGrid){targetCtx.strokeStyle='#222';targetCtx.lineWidth=1;targetCtx.strokeRect(left+x*cell+.5,top+y*cell+.5,cell,cell)}
+     if(showNumbers){
+       const number=lastNumbers?.[sy]?.[sx];
+       if(number!=null){
+         const luminance=.299*color[0]+.587*color[1]+.114*color[2];
+         targetCtx.fillStyle=luminance>150?'#111':'#fff';
+         targetCtx.font='bold 13px Arial,sans-serif';targetCtx.textAlign='center';targetCtx.textBaseline='middle';
+         targetCtx.fillText(String(number),left+x*cell+cell/2,top+y*cell+cell/2);
+       }
+     }
+   }
+ } else if(originalView&&sourceImg){
+   // 元RGBデータがない場合の互換用フォールバック。
+   targetCtx.save();targetCtx.translate(left,top);
    targetCtx.scale(flipHorizontal?-1:1,flipVertical?-1:1);
    targetCtx.drawImage(sourceImg,flipHorizontal?-cols*cell:0,flipVertical?-rows*cell:0,cols*cell,rows*cell);
    targetCtx.restore();
@@ -631,6 +650,9 @@ convertBtn.addEventListener('click',async()=>{
    if(!gridImg)throw Error('格子画像を選択してください。');
    gd=imageData(gridImg);grid=detectGridFromPair(sd,gd);
  }
+ // 表示用にも、色抽出と同じ格子境界を保持する。元絵を格子ごとに描画し、図案の各マスと座標を一致させる。
+ sourceGridXs=grid.xs.map(v=>inputMode==='virtual'?v:v*sd.w/gd.w);
+ sourceGridYs=grid.ys.map(v=>inputMode==='virtual'?v:v*sd.h/gd.h);
  showProcessing('マス目ごとの色を抽出しています...',18);
  await nextPaint();
  // 2枚画像方式は実格子座標、1枚画像方式は入力したマス数から作った仮想格子座標を使う。
