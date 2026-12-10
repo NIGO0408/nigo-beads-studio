@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>NIGO BEADS STUDIO - A-7.5.31 A-2近似色の自動統合停止（ローカル検証用）</title>
+<title>NIGO BEADS STUDIO - A-7.5.32 新しい図案リセット機能（ローカル検証用）</title>
 <style>
 :root{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;color:#222;background:#f4f5f7}
 *{box-sizing:border-box}body{margin:0}header{background:#24104f;color:#fff;padding:18px 20px}
@@ -86,10 +86,19 @@ button:disabled{opacity:.45;cursor:not-allowed}.actions{display:flex;gap:10px;al
 .clear-selection-btn.restore-mode{background:#e9f6ed!important;color:#176b35!important;border-color:#48a568!important;box-shadow:0 1px 3px rgba(20,100,50,.15)}
 .clear-selection-btn.restore-mode:not(:disabled):hover{background:#d9efdf!important}
 .clear-selection-btn:disabled{background:#f1f1f1!important;color:#999!important;border-color:#ccc!important;box-shadow:none;opacity:.7;cursor:not-allowed}
+
+.new-design-btn{background:#fff0e8!important;color:#a33b12!important;border:1px solid #d96b3b!important}
+#newDesignConfirm{display:none;position:fixed;inset:0;z-index:2000;background:rgba(0,0,0,.48);align-items:center;justify-content:center;padding:18px}
+#newDesignConfirm.visible{display:flex}
+.new-design-dialog{width:min(440px,100%);background:#fff;border-radius:12px;padding:20px;box-shadow:0 12px 36px #0004}
+.new-design-dialog h3{margin:0 0 10px;font-size:18px}
+.new-design-dialog p{font-size:14px;line-height:1.7;color:#444;margin:0 0 16px}
+.new-design-dialog-actions{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap}
+.new-design-dialog-actions .cancel{background:#777}
 </style>
 </head>
 <body>
-<header><h1>NIGO BEADS STUDIO</h1><p>アイロンビーズ図案メーカー｜試作版 7.0（A-7.5.21 図案管理番号表示の修正・ローカル検証用）</p></header>
+<header><h1>NIGO BEADS STUDIO</h1><p>アイロンビーズ図案メーカー｜試作版 7.0（A-7.5.32 新しい図案リセット機能・ローカル検証用）</p></header>
 <main>
 <section class="panel">
 <h2>1. 画像を読み込む</h2>
@@ -121,6 +130,7 @@ button:disabled{opacity:.45;cursor:not-allowed}.actions{display:flex;gap:10px;al
 <div class="actions" style="margin-top:0">
 <button id="saveProject" type="button" disabled>プロジェクトを保存</button>
 <button id="loadProjectButton" type="button">プロジェクトを読み込む</button>
+<button id="newDesignButton" type="button" class="new-design-btn">新しい図案を作成</button>
 <input id="loadProjectFile" type="file" accept=".nigobeads,.json,application/json" style="display:none">
 <span id="saveStatus" class="note">変換後、自動保存が有効になります。</span>
 </div>
@@ -170,6 +180,17 @@ button:disabled{opacity:.45;cursor:not-allowed}.actions{display:flex;gap:10px;al
 </main>
 
 <aside id="humanReviewMini" aria-live="polite"><div id="humanReviewMiniHead"><span id="humanReviewMiniLabel">元絵と変換図案の比較</span><button type="button" id="humanReviewMiniClose" style="padding:4px 8px;font-size:11px">閉じる</button></div><div id="humanReviewMiniViews"><figure><figcaption>元絵</figcaption><canvas id="humanReviewMiniSource"></canvas></figure><figure><figcaption>変換図案</figcaption><canvas id="humanReviewMiniCanvas"></canvas></figure></div><p>必要なときに「プレビューを表示」を押すと、元絵と変換図案を並べて確認できます。プレビューは画面右上に固定され、スクロールしても表示位置を保ちます。</p></aside>
+
+<div id="newDesignConfirm" role="dialog" aria-modal="true" aria-labelledby="newDesignConfirmTitle">
+  <div class="new-design-dialog">
+    <h3 id="newDesignConfirmTitle">新しい図案を作成しますか？</h3>
+    <p>現在の作業内容とブラウザー内の自動保存データをリセットします。<br>保存済みのプロジェクトファイルや、ダウンロード済みの画像は削除されません。<br><strong>必要な保存が済んでいることを確認してください。</strong></p>
+    <div class="new-design-dialog-actions">
+      <button type="button" id="cancelNewDesign" class="cancel">キャンセル</button>
+      <button type="button" id="confirmNewDesign" class="new-design-btn">リセットして新規作成</button>
+    </div>
+  </div>
+</div>
 
 <div id="processingOverlay" role="status" aria-live="polite" aria-hidden="true">
   <div class="processing-card">
@@ -236,6 +257,7 @@ let previewZoom='fit';
 let showingSource=false;
 let restoringProject=false;
 let autoSaveTimer=null;
+let resetInProgress=false;
 const saveStatusEl=document.getElementById('saveStatus');
 const saveProjectBtn=document.getElementById('saveProject');
 const loadProjectButton=document.getElementById('loadProjectButton');
@@ -1448,7 +1470,8 @@ async function buildProjectData(){
 }
 async function writeAutoSave(data){const db=await openAutosaveDB();return new Promise((resolve,reject)=>{const tx=db.transaction('projects','readwrite');tx.objectStore('projects').put(data,'latest');tx.oncomplete=()=>{db.close();resolve()};tx.onerror=()=>{db.close();reject(tx.error)}})}
 async function readAutoSave(){const db=await openAutosaveDB();return new Promise((resolve,reject)=>{const tx=db.transaction('projects','readonly');const req=tx.objectStore('projects').get('latest');req.onsuccess=()=>resolve(req.result||null);req.onerror=()=>reject(req.error);tx.oncomplete=()=>db.close()})}
-function scheduleAutoSave(){if(restoringProject||!sourceInput.files?.[0]||(inputMode==='two'&&!gridInput.files?.[0])||!lastColors)return;clearTimeout(autoSaveTimer);saveStatusEl.textContent='自動保存中…';autoSaveTimer=setTimeout(async()=>{try{const data=await buildProjectData();await writeAutoSave(data);saveStatusEl.textContent='自動保存済み '+new Date().toLocaleTimeString('ja-JP',{hour:'2-digit',minute:'2-digit'})}catch(e){saveStatusEl.textContent='自動保存できませんでした：'+e.message}},500)}
+async function deleteLatestAutoSave(){const db=await openAutosaveDB();return new Promise((resolve,reject)=>{const tx=db.transaction('projects','readwrite');tx.objectStore('projects').delete('latest');tx.oncomplete=()=>{db.close();resolve()};tx.onerror=()=>{db.close();reject(tx.error)};tx.onabort=()=>{db.close();reject(tx.error||new Error('自動保存データを削除できませんでした。'))}})}
+function scheduleAutoSave(){if(resetInProgress||restoringProject||!sourceInput.files?.[0]||(inputMode==='two'&&!gridInput.files?.[0])||!lastColors)return;clearTimeout(autoSaveTimer);saveStatusEl.textContent='自動保存中…';autoSaveTimer=setTimeout(async()=>{try{if(resetInProgress)return;const data=await buildProjectData();if(resetInProgress)return;await writeAutoSave(data);saveStatusEl.textContent='自動保存済み '+new Date().toLocaleTimeString('ja-JP',{hour:'2-digit',minute:'2-digit'})}catch(e){saveStatusEl.textContent='自動保存できませんでした：'+e.message}},500)}
 async function applyProjectData(data){
  if(!data||data.format!==PROJECT_FORMAT||!data.images?.source?.data)throw new Error('NIGO BEADS STUDIOの有効なプロジェクトファイルではありません。');
  const restoredMode=data.settings?.inputMode==='virtual'?'virtual':'two';
@@ -1516,7 +1539,30 @@ saveProjectBtn.addEventListener('click',async()=>{
 });
 loadProjectButton.addEventListener('click',()=>loadProjectFile.click());
 loadProjectFile.addEventListener('change',async()=>{const file=loadProjectFile.files?.[0];if(!file)return;try{const data=JSON.parse(await file.text());await applyProjectData(data)}catch(e){saveStatusEl.textContent='読み込みに失敗しました：'+e.message}finally{loadProjectFile.value=''}});
-window.addEventListener('beforeunload',()=>{if(!sourceInput.files?.[0]||(inputMode==='two'&&!gridInput.files?.[0])||!lastColors)return;try{const sf=sourceInput.files[0],gf=gridInput.files[0];const record={format:PROJECT_FORMAT,version:PROJECT_VERSION,settings:{nearColorDecisions,keepRawColors,manualRareTargets,manualBeadSelection:currentManualChoices(),showGrid,showNumbers,flipHorizontal,flipVertical,previewZoom,selectedManagerNo},imagesMeta:{source:sf.name,grid:gf?.name||null},inputMode,virtualCols:Number(virtualColsInput.value)||null,virtualRows:Number(virtualRowsInput.value)||null};localStorage.setItem('nigoBeadsA_lastSessionMeta',JSON.stringify(record))}catch(e){}});
+const newDesignButton=document.getElementById('newDesignButton');
+const newDesignConfirm=document.getElementById('newDesignConfirm');
+const cancelNewDesignButton=document.getElementById('cancelNewDesign');
+const confirmNewDesignButton=document.getElementById('confirmNewDesign');
+newDesignButton.addEventListener('click',()=>newDesignConfirm.classList.add('visible'));
+cancelNewDesignButton.addEventListener('click',()=>newDesignConfirm.classList.remove('visible'));
+newDesignConfirm.addEventListener('click',ev=>{if(ev.target===newDesignConfirm)newDesignConfirm.classList.remove('visible')});
+confirmNewDesignButton.addEventListener('click',async()=>{
+ if(resetInProgress)return;
+ resetInProgress=true;confirmNewDesignButton.disabled=true;confirmNewDesignButton.textContent='リセットしています…';
+ clearTimeout(autoSaveTimer);
+ try{
+  // 現在の図案だけでなく、前回起動時の復元情報と判断内容も初期化する。
+  await deleteLatestAutoSave();
+  [nearDecisionStoreKey,keepStoreKey,manualStoreKey,'nigoBeadsA_lastSessionMeta'].forEach(key=>localStorage.removeItem(key));
+  // 保存済みの .nigobeads ファイルや書き出し済み画像には触れない。
+  window.location.reload();
+ }catch(e){
+  resetInProgress=false;confirmNewDesignButton.disabled=false;confirmNewDesignButton.textContent='リセットして新規作成';
+  saveStatusEl.textContent='リセットできませんでした：'+(e.message||e);
+  newDesignConfirm.classList.remove('visible');
+ }
+});
+window.addEventListener('beforeunload',()=>{if(resetInProgress||!sourceInput.files?.[0]||(inputMode==='two'&&!gridInput.files?.[0])||!lastColors)return;try{const sf=sourceInput.files[0],gf=gridInput.files[0];const record={format:PROJECT_FORMAT,version:PROJECT_VERSION,settings:{nearColorDecisions,keepRawColors,manualRareTargets,manualBeadSelection:currentManualChoices(),showGrid,showNumbers,flipHorizontal,flipVertical,previewZoom,selectedManagerNo},imagesMeta:{source:sf.name,grid:gf?.name||null},inputMode,virtualCols:Number(virtualColsInput.value)||null,virtualRows:Number(virtualRowsInput.value)||null};localStorage.setItem('nigoBeadsA_lastSessionMeta',JSON.stringify(record))}catch(e){}});
 updateInputModeUI();
 (async()=>{try{const data=await readAutoSave();if(data){await applyProjectData(data);saveStatusEl.textContent='前回の自動保存データを復元しました。'}}catch(e){saveStatusEl.textContent='自動保存データを復元できませんでした：'+e.message}})();
 
