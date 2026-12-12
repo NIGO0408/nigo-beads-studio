@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>NIGO BEADS STUDIO - A-7.5.32 新しい図案リセット機能（ローカル検証用）</title>
+<title>NIGO BEADS STUDIO - A-7.5.45 肌色などの微細な色分割を抑える調整（ローカル検証用）</title>
 <style>
 :root{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;color:#222;background:#f4f5f7}
 *{box-sizing:border-box}body{margin:0}header{background:#24104f;color:#fff;padding:18px 20px}
@@ -30,6 +30,14 @@ button:disabled{opacity:.45;cursor:not-allowed}.actions{display:flex;gap:10px;al
 @media(max-width:700px){#humanReviewMini{width:min(94vw,500px);right:3vw;top:8px;max-height:42vh}#humanReviewMini canvas{max-height:31vh}#humanReviewMiniViews{gap:5px}#humanReviewMiniViews figcaption{font-size:10px}}
 .note{font-size:12px;color:#666;line-height:1.6}.status{font-size:13px;color:#444;margin-top:10px;white-space:pre-wrap}
 .stats{display:flex;gap:18px;flex-wrap:wrap;font-size:14px}
+.quality-panel{border:1px solid #d9d2e6;background:#fbfaff;border-radius:10px;padding:13px;margin:12px 0 14px}
+.quality-panel-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:4px}
+.quality-options{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:10px}
+.quality-option{display:flex;gap:8px;align-items:flex-start;border:1px solid #d8d3e0;border-radius:8px;padding:10px;background:#fff;cursor:pointer}
+.quality-option.selected{border:2px solid #4d2b91;background:#f4efff;padding:9px}
+.quality-option input{margin-top:3px;accent-color:#4d2b91}
+.quality-option b{display:block;font-size:13px}.quality-option small{display:block;color:#666;font-size:11px;line-height:1.45;margin-top:3px}
+@media(max-width:650px){.quality-options{grid-template-columns:1fr}}
 .preview-wrap{overflow:auto;max-height:75vh;background:#eee;padding:10px;border-radius:8px;text-align:center}
 #result{display:block;max-width:none;height:auto;margin:0 auto;image-rendering:pixelated;background:white}
 #result{display:block;max-width:none;height:auto;margin:0 auto;image-rendering:pixelated;background:white}
@@ -95,10 +103,16 @@ button:disabled{opacity:.45;cursor:not-allowed}.actions{display:flex;gap:10px;al
 .new-design-dialog p{font-size:14px;line-height:1.7;color:#444;margin:0 0 16px}
 .new-design-dialog-actions{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap}
 .new-design-dialog-actions .cancel{background:#777}
+
+.near-group-details{margin-top:8px;border-top:1px solid #e4e0ea;padding-top:7px}
+.near-group-details>summary{cursor:pointer;color:#4d2b91;font-size:12px;font-weight:700;padding:5px 0}
+.review-status{display:inline-flex;align-items:center;border-radius:999px;padding:4px 9px;font-size:12px;font-weight:700;background:#eef0f3;color:#50545a}.review-status.pending{background:#fff0d9;color:#8a4b00}.review-status.clear{background:#e8f5eb;color:#216638}
+.near-group-contents{padding:6px 0 2px}
+.near-group-contents>.near-side{margin:5px 0}
 </style>
 </head>
 <body>
-<header><h1>NIGO BEADS STUDIO</h1><p>アイロンビーズ図案メーカー｜試作版 7.0（A-7.5.32 新しい図案リセット機能・ローカル検証用）</p></header>
+<header><h1>NIGO BEADS STUDIO</h1><p>アイロンビーズ図案メーカー｜試作版 7.0（A-7.5.45 肌色などの微細な色分割を抑える調整・ローカル検証用）</p></header>
 <main>
 <section class="panel">
 <h2>1. 画像を読み込む</h2>
@@ -140,6 +154,16 @@ button:disabled{opacity:.45;cursor:not-allowed}.actions{display:flex;gap:10px;al
 <section class="panel">
 <h2>2. 変換結果</h2>
 <div class="stats"><span id="dimensions">マス目：未検出</span><span id="count">使用色数：-</span><span id="cells">総マス数：-</span></div>
+<div id="qualityPanel" class="quality-panel">
+ <div class="quality-panel-head"><strong>おすすめ使用ビーズ色数診断</strong><span id="qualityStatus" class="note">画像を変換すると、画質別のおすすめ色数を診断します。</span></div>
+ <p class="note">輪郭・コントラストの強い少数色や「この色を残す」で指定した色を保護し、それ以外の近似色を画質設定に応じて自動統合します。元RGB情報は保持され、設定を変えて再変換できます。</p>
+ <div class="quality-options">
+  <label class="quality-option"><input type="radio" name="qualityMode" value="high"><span><b>高画質</b><small id="qualityHighCount">細かな色の違いを多く残す</small></span></label>
+  <label class="quality-option selected"><input type="radio" name="qualityMode" value="standard" checked><span><b>標準・おすすめ</b><small id="qualityStandardCount">画質と色数のバランス</small></span></label>
+  <label class="quality-option"><input type="radio" name="qualityMode" value="compact"><span><b>色数優先</b><small id="qualityCompactCount">近似色を積極的にまとめる</small></span></label>
+ </div>
+ <div class="actions"><button id="applyQualityMode" type="button" disabled>選択したクオリティで再変換</button><span id="qualityNote" class="note">初回変換後に3段階の推奨色数が表示されます。</span></div>
+</div>
 <p class="note">各マス中央の3×3画素からRGB中央値を取得しています。透過部分は白地に×で表示し、ビーズ色の集計から除外します。番号は色ごとの管理番号です。</p>
 <div class="view-controls">
 <label style="display:flex;align-items:center;gap:6px;font-size:13px">表示倍率
@@ -156,9 +180,9 @@ button:disabled{opacity:.45;cursor:not-allowed}.actions{display:flex;gap:10px;al
 <div class="preview-wrap"><canvas id="result"></canvas></div>
 </section>
 <section class="panel">
-<details id="reviewDetails" open>
-<summary style="cursor:pointer;font-weight:700;font-size:17px">3. 近似色の確認・整理（確認完了後は自動で折りたたまれます）</summary>
-<p class="note" style="margin-top:12px">最初にビーズ候補を参照せずRGB値で整理します。使用数に関係なく全色を比較し、RGB距離18以内かつΔE2000 3.5以内の色をグループ全体の色差を確認しながら統合します。目立つ1～2マスのスポット色と「この色を残す」指定色は保護します。グループ内の全組み合わせも条件を満たす場合に限ります。その後、代表RGB値をNicoRate登録色と照合します。「この色を残す」で個別色を保護でき、少数色の最終確認・ビーズの手動変更にも対応します。</p>
+<details id="reviewDetails">
+<summary style="cursor:pointer;font-weight:700;font-size:17px;display:flex;align-items:center;gap:10px;flex-wrap:wrap">3. 近似色の確認・整理 <span id="reviewStatus" class="review-status" role="status" aria-live="polite">変換後に確認状況を表示</span></summary>
+<p class="note" style="margin-top:12px">最初にビーズ候補を参照せずRGB値を中心に近似色を整理します。RGB距離とΔE2000を自動統合の主な条件とし、周辺色環境差は統合を禁止する条件ではなく、統合先を選ぶ際の補助評価に使います。グループ内の全組み合わせが色差条件を満たすことを確認し、色の連鎖による過剰統合を防ぎます。明確なスポット色と「この色を残す」指定色は保護します。残った近似色は各グループにつき最も近い候補を最大1件だけ手動確認に表示します。その後、代表RGB値をNicoRate登録色と照合します。</p>
 <div id="nearColorReview" class="note">変換すると確認が必要な近似色が表示されます。</div>
 <div id="finalRareReview" style="margin-top:12px"></div>
 </details>
@@ -228,7 +252,8 @@ function hideProcessing(){
 }
 function nextPaint(){return new Promise(resolve=>requestAnimationFrame(()=>setTimeout(resolve,40)));}
 
-let sourceImg=null,gridImg=null,lastColors=null,lastNumbers=null,sourceColors=null,transparentCells=null,sourceGridXs=null,sourceGridYs=null,colorGroups=[],beadSelection=new Map(),manualBeadSelection=new Map(),mergeHistory=[],pendingProjectMergeHistory=null,rawColorGroups=[],nearColorPairs=[],autoMergePairs=[];
+let selectedQualityMode='standard',qualityCounts=null;
+let sourceImg=null,gridImg=null,lastColors=null,lastNumbers=null,sourceColors=null,patternSourceColors=null,transparentCells=null,sourceGridXs=null,sourceGridYs=null,colorGroups=[],beadSelection=new Map(),manualBeadSelection=new Map(),mergeHistory=[],pendingProjectMergeHistory=null,rawColorGroups=[],nearColorPairs=[],autoMergePairs=[];
 const nearDecisionStoreKey="nigoBeadsA745_NearColorDecisions_v1";
 let managerBeadMap=new Map();
 let nearColorDecisions={};
@@ -720,6 +745,17 @@ function sortBeadNumbersByColor(numbers){
  });
 }
 
+document.querySelectorAll('input[name="qualityMode"]').forEach(input=>input.addEventListener('change',()=>{
+ selectedQualityMode=input.value;
+ document.querySelectorAll('.quality-option').forEach(label=>label.classList.toggle('selected',label.querySelector('input').checked));
+ const apply=document.getElementById('applyQualityMode');
+ if(apply)apply.disabled=!lastColors;
+}));
+document.getElementById('applyQualityMode').addEventListener('click',()=>{
+ if(!sourceImg||(inputMode!=='virtual'&&!gridImg))return;
+ convertBtn.click();
+});
+
 convertBtn.addEventListener('click',async()=>{
  if(convertBtn.disabled)return;
  convertBtn.disabled=true;
@@ -756,10 +792,42 @@ convertBtn.addEventListener('click',async()=>{
  transparentRow.push(isTransparent);
  row.push(isTransparent?[255,255,255]:sampleMedian3x3(sd,sx,sy));
  }rawColors.push(row);transparentCells.push(transparentRow)}
+ // 元画像プレビュー用に未補正RGBを保存。図案用の色整理とは分離し、いつでも元の抽出色を確認できる。
+ sourceColors=rawColors.map(row=>row.map(rgb=>[...rgb]));
+ // 隣接マスの微細な色ノイズを抑える。近い色に囲まれたセルだけ近傍の代表色へ寄せ、輪郭・孤立色・透明セルは変更しない。
+ // 高画質ほど補正を弱く、色数優先ほど強くする。各セルは元の近傍に実在するRGB色だけを採用する。
+ const spatialNoiseThreshold={high:2.2,standard:4.2,compact:6.2}[selectedQualityMode]||4.2;
+ const originalSampled=rawColors.map(row=>row.map(rgb=>[...rgb]));
+ const labCache=new Map();
+ const labOf=rgb=>{const key=rgb.join(',');if(!labCache.has(key))labCache.set(key,rgbToLab(rgb));return labCache.get(key)};
+ const deltaRgb=(a,b)=>deltaE2000(labOf(a),labOf(b));
+ let smoothedCellCount=0;
+ for(let y=0;y<grid.rows;y++)for(let x=0;x<grid.cols;x++){
+   if(transparentCells[y][x])continue;
+   const center=originalSampled[y][x],near=[center];
+   for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){
+     if(dx===0&&dy===0)continue;
+     const nx=x+dx,ny=y+dy;
+     if(ny<0||ny>=grid.rows||nx<0||nx>=grid.cols||transparentCells[ny][nx])continue;
+     const candidate=originalSampled[ny][nx];
+     if(deltaRgb(center,candidate)<=spatialNoiseThreshold)near.push(candidate);
+   }
+   // 中心色を含め5セル以上の近傍合意がある場合だけ補正。少数色・細線・境界を不用意に平滑化しない。
+   if(near.length<5)continue;
+   let representative=near[0],best=Infinity;
+   for(const candidate of near){
+     const score=near.reduce((sum,other)=>sum+deltaRgb(candidate,other),0);
+     if(score<best){best=score;representative=candidate;}
+   }
+   if(representative.some((v,i)=>v!==center[i])){rawColors[y][x]=[...representative];smoothedCellCount++;}
+ }
+ showProcessing('抽出色の微細なばらつきを整理しています...',34);
+ await nextPaint();
+ // 図案の色グループ・隣接判定には補正後RGBを使う。元画像プレビュー用sourceColorsは未補正のまま保持する。
+ patternSourceColors=rawColors.map(row=>row.map(rgb=>[...rgb]));
  showProcessing('抽出したRGB値を集計しています...',38);
  await nextPaint();
  // まず完全一致するRGBを集計し、近似色の扱いは下で候補ビーズ番号も含めて判定する。
- sourceColors=rawColors.map(row=>row.map(rgb=>[...rgb]));
  const exactCounts=new Map();
  rawColors.forEach((row,y)=>row.forEach((rgb,x)=>{
    if(transparentCells[y][x])return;
@@ -796,27 +864,103 @@ convertBtn.addEventListener('click',async()=>{
  nearColorPairs=[];autoMergePairs=[];
  const rgbDistance=(a,b)=>Math.hypot(a.rgb[0]-b.rgb[0],a.rgb[1]-b.rgb[1],a.rgb[2]-b.rgb[2]);
  const colorDeltaE=(a,b)=>deltaE2000(rgbToLab(a.rgb),rgbToLab(b.rgb));
- const sortedRaw=[...rawColorGroups].sort((a,b)=>b.count-a.count||a.key.localeCompare(b.key));
- const rgbClusters=sortedRaw.map(color=>[color]);
- showProcessing('色の使用場所と色差を検証しています...',72);
- await nextPaint();
- // 第2段階：使用数に関係なく全色を対象に近似色を整理する。
- // ただし、1～2マスで周囲とのコントラストが非常に強い色はスポット保護対象とする。
- const clusterCount=group=>group.reduce((sum,item)=>sum+item.count,0);
- const isSpotProtected=group=>group.some(item=>{
-   const c=item.context||{};
-   return item.count<=2&&(c.contrastMean||0)>=38&&(c.contrastSpread||0)>=12;
- });
+ // 周辺色の特徴量を比較する。自動統合の拒否条件にはせず、統合先選択の補助評価に使う。
  const contextDistance=(a,b)=>{
    const ca=a.context||{},cb=b.context||{};
-   const neighborhood=Math.hypot(...(ca.meanLab||[0,0,0]).map((v,i)=>v-(cb.meanLab||[0,0,0])[i]));
+   const la=ca.meanLab||[0,0,0],lb=cb.meanLab||[0,0,0];
+   const neighborhood=Math.hypot(...la.map((v,i)=>v-(lb[i]??0)));
    const contrastGap=Math.abs((ca.contrastMean||0)-(cb.contrastMean||0));
    const spreadGap=Math.abs((ca.lumaSpread||0)-(cb.lumaSpread||0));
    return neighborhood + contrastGap*0.35 + spreadGap*0.25;
  };
- // 近似色のペアは候補として記録するだけで、変換時には自動統合しない。
- // ユーザーが「統合する」を選んだ場合だけ rebuildColorGroups() で統合する。
+ // 1～2マスしか使われず、周囲との色差が強い色はスポット色として保護する。
+ const isSpotProtected=group=>group.some(item=>{
+   const c=item.context||{};
+   return item.count<=2&&(c.contrastMean||0)>=38&&(c.contrastSpread||0)>=12;
+ });
+ const sortedRaw=[...rawColorGroups].sort((a,b)=>b.count-a.count||a.key.localeCompare(b.key));
+ // 画質別プロファイル。重要なスポット色・保護指定色は全モードで維持する。
+ const QUALITY_PROFILES={
+   high:{rgb:18,de:3.5,context:10,neutralRgb:10,neutralDe:5.5},
+   // 標準・色数優先では、肌色など同じ面に生じる小さなRGB差をまとめやすくする。
+   // グループ内全組み合わせ条件とスポット色保護は維持し、色の連鎖による過剰統合を防ぐ。
+   standard:{rgb:30,de:6.5,context:15,neutralRgb:20,neutralDe:8},
+   compact:{rgb:40,de:9,context:24,neutralRgb:28,neutralDe:12}
+ };
+ const NEUTRAL_CHROMA_MAX=14;
+ const isNearNeutral=color=>{const lab=rgbToLab(color.rgb);return Math.hypot(lab[1],lab[2])<=NEUTRAL_CHROMA_MAX};
+ const buildQualityClusters=(profile,collectPairs=false)=>{
+   const clusters=[],pairs=[];
+   const canMerge=(a,b)=>{
+     const rgb=rgbDistance(a,b),de=colorDeltaE(a,b),ctx=contextDistance(a,b);
+     const neutral=isNearNeutral(a)&&isNearNeutral(b)&&rgb<=profile.neutralRgb&&de<=profile.neutralDe;
+     if(!neutral&&(isSpotProtected([a])||isSpotProtected([b])))return false;
+     return rgb<=profile.rgb&&(neutral||de<=profile.de);
+   };
+   for(const color of sortedRaw){
+     if(keepRawColors[color.key]){clusters.push([color]);continue;}
+     let best=null,bestScore=Infinity;
+     for(const cluster of clusters){
+       if(cluster.some(item=>keepRawColors[item.key]))continue;
+       let valid=true,total=0;
+       for(const member of cluster){if(!canMerge(color,member)){valid=false;break;}total+=colorDeltaE(color,member)+contextDistance(color,member)*0.005;}
+       if(valid){const score=total/cluster.length;if(score<bestScore){best=cluster;bestScore=score;}}
+     }
+     if(best){best.push(color);if(collectPairs)pairs.push({aKey:best[0].key,bKey:color.key});}
+     else clusters.push([color]);
+   }
+   return {clusters,pairs};
+ };
+ // 診断値は元RGBグループ数ではなく、完成図案で実際に使われるビーズ番号数として算出する。
+ // assignUniqueBeads() と同じ隣接判定・候補選択を診断用グループに対して再現し、表示値との食い違いを防ぐ。
+ const estimateUsedBeadCount=clusters=>{
+   const groups=clusters.map(members=>{
+     const count=members.reduce((sum,item)=>sum+item.count,0);
+     const rgb=[0,1,2].map(k=>Math.round(members.reduce((sum,item)=>sum+item.rgb[k]*item.count,0)/count));
+     const key=members.map(item=>item.key).sort().join('~');
+     return {key,members,count,rgb,candidates:findClosestNicoRate(rgb)};
+   });
+   const groupByRawKey=new Map();
+   groups.forEach(group=>group.members.forEach(member=>groupByRawKey.set(member.key,group)));
+   const neighbors=new Map(groups.map(group=>[group.key,new Set()]));
+   const link=(a,b)=>{if(a&&b&&a.key!==b.key){neighbors.get(a.key)?.add(b.key);neighbors.get(b.key)?.add(a.key)}};
+   const diagramSource=patternSourceColors||sourceColors;
+   for(let y=0;y<diagramSource.length;y++)for(let x=0;x<diagramSource[y].length;x++){
+     if(transparentCells?.[y]?.[x])continue;
+     const a=groupByRawKey.get(diagramSource[y][x].join(','));
+     if(x+1<diagramSource[y].length&&!transparentCells?.[y]?.[x+1])link(a,groupByRawKey.get(diagramSource[y][x+1].join(',')));
+     if(y+1<diagramSource.length&&!transparentCells?.[y+1]?.[x])link(a,groupByRawKey.get(diagramSource[y+1][x].join(',')));
+   }
+   const assigned=new Map();
+   groups.slice().sort((a,b)=>b.count-a.count).forEach(group=>{
+     const adjacentNumbers=new Set([...(neighbors.get(group.key)||[])].map(key=>assigned.get(key)).filter(value=>value!=null).map(String));
+     const candidates=(group.candidates||[]).slice().sort((a,b)=>a.deltaE-b.deltaE);
+     const chosen=candidates.find(bead=>!adjacentNumbers.has(String(bead.number)))||candidates[0];
+     if(chosen)assigned.set(group.key,chosen.number);
+   });
+   return new Set(assigned.values()).size;
+ };
+ showProcessing('画質別のおすすめ色数を診断しています...',64);
+ await nextPaint();
+ const qualityResults={};
+ for(const mode of ['high','standard','compact']){
+   qualityResults[mode]=buildQualityClusters(QUALITY_PROFILES[mode],mode===selectedQualityMode);
+ }
+ qualityCounts=Object.fromEntries(Object.entries(qualityResults).map(([mode,result])=>[mode,estimateUsedBeadCount(result.clusters)]));
+ autoMergePairs=qualityResults[selectedQualityMode].pairs;
+ const rgbClusters=qualityResults[selectedQualityMode].clusters;
+ document.getElementById('qualityHighCount').textContent=`約${qualityCounts.high}色｜細部を優先`;
+ document.getElementById('qualityStandardCount').textContent=`約${qualityCounts.standard}色｜バランス重視`;
+ document.getElementById('qualityCompactCount').textContent=`約${qualityCounts.compact}色｜色数を抑える`;
+ document.getElementById('qualityStatus').textContent=`診断完了：保護色を残した場合の推定使用ビーズ色数`;
+ document.getElementById('applyQualityMode').disabled=false;
+ document.querySelectorAll('.quality-option').forEach(label=>label.classList.toggle('selected',label.querySelector('input').value===selectedQualityMode));
+  showProcessing(`自動統合候補を整理しています... ${rgbClusters.length.toLocaleString('ja-JP')}グループ`,72);
+ await nextPaint();
+ // 手動確認は色差条件を満たすが、完全リンク条件などで別グループに残った候補を表示する。周辺色環境差だけでは除外しない。
+ // 各グループにつき最も近い候補を1件だけ残し、候補一覧の膨張を抑える。
  const candidatePairs=[];
+ const nearestByCluster=Array.from({length:rgbClusters.length},()=>[]);
  for(let i=0;i<rgbClusters.length;i++){
    const a=rgbClusters[i];
    if(isSpotProtected(a)||a.some(item=>keepRawColors[item.key]))continue;
@@ -825,14 +969,26 @@ convertBtn.addEventListener('click',async()=>{
      if(isSpotProtected(b)||b.some(item=>keepRawColors[item.key]))continue;
      let valid=true,maxDE=0,sumDE=0,sumRGB=0,sumContext=0,n=0;
      for(const x of a){for(const y of b){
-       const rgb=rgbDistance(x,y),de=colorDeltaE(x,y);
-       if(rgb>18||de>3.5){valid=false;break;}
-       maxDE=Math.max(maxDE,de);sumDE+=de;sumRGB+=rgb;sumContext+=contextDistance(x,y);n++;
+       const rgb=rgbDistance(x,y),de=colorDeltaE(x,y),ctx=contextDistance(x,y);
+       const profile=QUALITY_PROFILES[selectedQualityMode];
+       if(rgb>profile.rgb||de>profile.de){valid=false;break;}
+       maxDE=Math.max(maxDE,de);sumDE+=de;sumRGB+=rgb;sumContext+=ctx;n++;
      }if(!valid)break;}
-     if(valid&&n)candidatePairs.push({i,j,maxDE,meanDE:sumDE/n,meanRGB:sumRGB/n,meanContext:sumContext/n});
+     if(valid&&n){
+       const candidate={i,j,maxDE,meanDE:sumDE/n,meanRGB:sumRGB/n,meanContext:sumContext/n};
+       nearestByCluster[i].push(candidate);nearestByCluster[j].push(candidate);
+     }
    }
-   if(i%16===0){showProcessing(`近似色候補を整理しています... ${Math.round((i+1)/rgbClusters.length*100)}%`,72);await nextPaint();}
+   if(i%16===0){showProcessing(`残った近似色を確認しています... ${Math.round((i+1)/rgbClusters.length*100)}%`,76);await nextPaint();}
  }
+ const selectedCandidateKeys=new Set();
+ nearestByCluster.forEach(list=>{
+   list.sort((a,b)=>a.maxDE-b.maxDE||a.meanDE-b.meanDE||a.meanRGB-b.meanRGB||a.meanContext-b.meanContext);
+   list.slice(0,1).forEach(pair=>selectedCandidateKeys.add(`${pair.i}:${pair.j}`));
+ });
+ const allCandidates=new Map();
+ nearestByCluster.flat().forEach(pair=>allCandidates.set(`${pair.i}:${pair.j}`,pair));
+ [...selectedCandidateKeys].forEach(key=>{const pair=allCandidates.get(key);if(pair)candidatePairs.push(pair)});
  candidatePairs.sort((a,b)=>a.maxDE-b.maxDE||a.meanDE-b.meanDE||a.meanRGB-b.meanRGB||a.meanContext-b.meanContext);
  // 候補ペアを保存。キーはRGB管理キーから作り、再変換後も同じ判断を再利用できる。
  nearColorPairs=candidatePairs.map(pair=>{
@@ -840,7 +996,7 @@ convertBtn.addEventListener('click',async()=>{
    const keys=[a.key,b.key].sort();
    return {aKey:a.key,bKey:b.key,distance:rgbDistance(a,b),key:`${keys[0]}|${keys[1]}`};
  });
- // autoMergePairs は空のまま。自動統合は行わず、手動判断のみを反映する。
+ // 色差条件を満たす近似色は自動統合し、グループ制約などで残った候補だけ手動確認に回す。
  showProcessing('ビーズ色を照合し、図案を描画しています...',88);
  await nextPaint();
  rebuildColorGroups();
@@ -852,10 +1008,12 @@ convertBtn.addEventListener('click',async()=>{
  document.getElementById('dimensions').textContent=`マス目：${grid.cols}列 × ${grid.rows}行`;
  document.getElementById('count').textContent=`使用ビーズ色数：${new Set(beadSelection.values()).size}`;
  document.getElementById('cells').textContent=`総マス数：${grid.cols*grid.rows}`;
+ document.getElementById('qualityNote').textContent=`現在は${({high:'高画質',standard:'標準',compact:'色数優先'})[selectedQualityMode]}設定です。別の設定を選ぶと同じ元画像から再変換します。`;
+ document.getElementById('applyQualityMode').disabled=false;
  renderPalette();
  showProcessing('仕上げています...',98);
  await nextPaint();
- downloadBtn.disabled=false;saveProjectBtn.disabled=false;if(runHumanColorReviewBtn)runHumanColorReviewBtn.disabled=false;statusEl.textContent=`変換しました。\n格子：${grid.cols}列 × ${grid.rows}行（横ピッチ ${grid.pitchX.toFixed(2)}px／縦ピッチ ${grid.pitchY.toFixed(2)}px）\n方式：${grid.virtual?'元絵全体を均等分割した仮想格子':grid.fallback?'従来方式（格子画像の周期検出）※差分検出が不十分なため自動切替':'2枚画像の差分検出'}\n${grid.virtual?'指定マス数に合わせて元絵全体を変換しました。':'検出強度：横 '+grid.qualityX.toFixed(1)+'／縦 '+grid.qualityY.toFixed(1)+'\n格子線位置の最大誤差：横 '+(grid.pitchErrorX*100).toFixed(1)+'%／縦 '+(grid.pitchErrorY*100).toFixed(1)+'%\n※新方式で線の検出が不十分な場合は、以前の方式へ自動で切り替えて変換します。'}\n色整理：完全一致RGBのみ自動集計。異なるRGB色は近似していても自動統合せず、RGB距離18以内かつΔE2000 3.5以内の色を候補として表示し、手動判断でのみ統合\nNicoRate照合：異なる元RGB色には原則別々のビーズ番号を割り当て、全体のΔE2000を考慮して最適化。手動指定は優先\n近似度％はΔE2000を換算したアプリ独自の参考値です。\n元RGB管理色は保持し、表示一覧は実使用ビーズ番号ごとに集約しました。`;
+ downloadBtn.disabled=false;saveProjectBtn.disabled=false;if(runHumanColorReviewBtn)runHumanColorReviewBtn.disabled=false;statusEl.textContent=`変換しました。\n格子：${grid.cols}列 × ${grid.rows}行（横ピッチ ${grid.pitchX.toFixed(2)}px／縦ピッチ ${grid.pitchY.toFixed(2)}px）\n方式：${grid.virtual?'元絵全体を均等分割した仮想格子':grid.fallback?'従来方式（格子画像の周期検出）※差分検出が不十分なため自動切替':'2枚画像の差分検出'}\n${grid.virtual?'指定マス数に合わせて元絵全体を変換しました。':'検出強度：横 '+grid.qualityX.toFixed(1)+'／縦 '+grid.qualityY.toFixed(1)+'\n格子線位置の最大誤差：横 '+(grid.pitchErrorX*100).toFixed(1)+'%／縦 '+(grid.pitchErrorY*100).toFixed(1)+'%\n※新方式で線の検出が不十分な場合は、以前の方式へ自動で切り替えて変換します。'}\n色整理：画質設定「${({high:'高画質',standard:'標準',compact:'色数優先'})[selectedQualityMode]}」を適用。近傍合意による微細色ノイズ補正 ${smoothedCellCount.toLocaleString('ja-JP')}マス。重要なスポット色と保護指定色を維持し、グループ内全組み合わせ条件を満たす近似色を自動統合。周辺色環境の差が大きく自動統合しない色だけ、各グループにつき最も近い候補を最大1件手動確認に表示\nNicoRate照合：異なる元RGB色には原則別々のビーズ番号を割り当て、全体のΔE2000を考慮して最適化。手動指定は優先\n近似度％はΔE2000を換算したアプリ独自の参考値です。\n元RGB管理色は保持し、表示一覧は実使用ビーズ番号ごとに集約しました。`;
  scheduleAutoSave();
  }catch(e){statusEl.textContent='変換できませんでした：'+e.message}
  finally{
@@ -919,12 +1077,13 @@ function assignUniqueBeads(){
  colorGroups.forEach(g=>g.members.forEach(m=>groupByRawKey.set(m.key,g)));
  const neighbors=new Map(colorGroups.map(g=>[g.key,new Set()]));
  const link=(a,b)=>{if(a&&b&&a.key!==b.key){neighbors.get(a.key)?.add(b.key);neighbors.get(b.key)?.add(a.key)}};
- for(let y=0;y<sourceColors.length;y++){
-   for(let x=0;x<sourceColors[y].length;x++){
+ for(let y=0;y<(patternSourceColors||sourceColors).length;y++){
+   const cells=(patternSourceColors||sourceColors)[y];
+   for(let x=0;x<cells.length;x++){
      if(transparentCells?.[y]?.[x])continue;
-     const a=groupByRawKey.get(sourceColors[y][x].join(','));
-     if(x+1<sourceColors[y].length&&!transparentCells?.[y]?.[x+1])link(a,groupByRawKey.get(sourceColors[y][x+1].join(',')));
-     if(y+1<sourceColors.length&&!transparentCells?.[y+1]?.[x])link(a,groupByRawKey.get(sourceColors[y+1][x].join(',')));
+     const a=groupByRawKey.get(cells[x].join(','));
+     if(x+1<cells.length&&!transparentCells?.[y]?.[x+1])link(a,groupByRawKey.get(cells[x+1].join(',')));
+     if(y+1<(patternSourceColors||sourceColors).length&&!transparentCells?.[y+1]?.[x])link(a,groupByRawKey.get((patternSourceColors||sourceColors)[y+1][x].join(',')));
    }
  }
  // 手動指定は最優先。隣接色と同じ番号でも、ユーザーの明示的な選択を尊重する。
@@ -954,13 +1113,14 @@ function updatePatternFromSelections(){
  const usedBeadNumbers=sortBeadNumbersByColor(new Set(colorGroups.map(g=>String(beadSelection.get(g.key)))));
  const managerNoByBead=new Map(usedBeadNumbers.map((number,index)=>[number,index+1]));
  colorGroups.forEach(g=>{g.managerNo=managerNoByBead.get(String(beadSelection.get(g.key)))});
- lastColors=sourceColors.map((row,y)=>row.map((rgb,x)=>{
+ const diagramSource=patternSourceColors||sourceColors;
+ lastColors=diagramSource.map((row,y)=>row.map((rgb,x)=>{
    if(transparentCells?.[y]?.[x])return [255,255,255];
    const g=groupByRawKey.get(rgb.join(','));
    const bead=nicoRatePalette.find(b=>String(b.number)===String(beadSelection.get(g.key)))||g.candidates[0];
    return [...bead.rgb];
  }));
- lastNumbers=sourceColors.map((row,y)=>row.map((rgb,x)=>{
+ lastNumbers=diagramSource.map((row,y)=>row.map((rgb,x)=>{
    if(transparentCells?.[y]?.[x])return null;
    const g=groupByRawKey.get(rgb.join(','));
    return managerNoByBead.get(String(beadSelection.get(g.key)));
@@ -992,22 +1152,32 @@ function renderNearColorReview(){
  const usableGroups=pendingGroups.filter(g=>!g.hasSeparateConflict);
  summary.textContent=`未確認：${pending.length}ペア ／ グループ：${usableGroups.length}組 ／ 判断済み：${resolved}件（統合 ${nearColorPairs.filter(p=>nearColorDecisions[p.key]==='merge').length}件・別々 ${nearColorPairs.filter(p=>nearColorDecisions[p.key]==='separate').length}件）`;
  host.append(summary);
- if(!pending.length){const done=document.createElement('div');done.className='note';done.textContent='RGB値による近似色整理は完了しています。必要なビーズ候補の確認・手動変更は色一覧で行えます。';host.append(done);return}
+ if(!pending.length){const done=document.createElement('div');done.className='note';done.textContent='RGB値による近似色整理は完了しています。必要なビーズ候補の確認・手動変更は色一覧で行えます。';host.append(done);updateReviewDetails();return}
  const makeSide=(g)=>{const wrap=document.createElement('div');wrap.className='near-side';const sw=document.createElement('span');sw.className='color';sw.style.background=`rgb(${g.rgb.join(',')})`;const label=document.createElement('span');const owner=colorGroups.find(group=>group.members.some(member=>member.key===g.key));const managerNo=owner?owner.managerNo:'未割当';label.textContent=`色一覧 No.${managerNo} · RGB(${g.rgb.join(', ')}) · ${g.count}マス · ${g.candidates[0].number} ${g.candidates[0].name} · ΔE2000 ${g.candidates[0].deltaE.toFixed(2)} · 近似度 ${similarityPercent(g.candidates[0].deltaE).toFixed(1)}%`;wrap.append(sw,label);const keepBtn=document.createElement('button');keepBtn.type='button';keepBtn.textContent=keepRawColors[g.key]?'残す指定中':'この色を残す';keepBtn.className='keep';keepBtn.style.cssText='padding:5px 8px;font-size:11px;margin-top:5px';keepBtn.addEventListener('click',ev=>{ev.stopPropagation();if(keepRawColors[g.key])delete keepRawColors[g.key];else keepRawColors[g.key]=true;try{localStorage.setItem(keepStoreKey,JSON.stringify(keepRawColors))}catch(e){}rebuildColorGroups();renderPattern();scheduleAutoSave()});wrap.append(keepBtn);if(owner){wrap.style.cursor='pointer';wrap.title='クリックすると色一覧の該当番号をハイライト';wrap.addEventListener('click',()=>{selectedManagerNo=`bead:${beadSelection.get(owner.key)}`;renderPattern();renderPalette()})}return wrap};
  const renderPair=(pair)=>{const a=rawColorGroups.find(g=>g.key===pair.aKey),b=rawColorGroups.find(g=>g.key===pair.bKey);if(!a||!b)return;const card=document.createElement('div');card.className='near-pair';const info=document.createElement('div');info.style.fontSize='12px';info.textContent=`RGB距離 ${pair.distance.toFixed(2)} ／ ビーズ候補：${a.candidates[0].number===b.candidates[0].number?'同じ':'異なる'}`;const actions=document.createElement('div');actions.className='near-actions';const merge=document.createElement('button');merge.textContent='統合する';merge.addEventListener('click',()=>setNearDecision(pair,'merge'));const separate=document.createElement('button');separate.className='keep';separate.textContent='別々にする';separate.addEventListener('click',()=>setNearDecision(pair,'separate'));actions.append(merge,separate);card.append(makeSide(a),document.createTextNode('↔'),makeSide(b),info,actions);host.append(card)};
  usableGroups.forEach(group=>{
    const card=document.createElement('div');card.className='near-pair';
    const heading=document.createElement('strong');heading.textContent=`近似色グループ：${group.members.length}色・${group.members.reduce((sum,key)=>sum+(rawColorGroups.find(g=>g.key===key)?.count||0),0)}マス`;
-   const note=document.createElement('div');note.className='note';note.textContent=`このグループ内の未確認 ${group.edges.length} ペアをまとめて判断できます。各色の「この色を残す」は個別に指定できます。`;
-   card.append(heading,note);
-   group.members.map(key=>rawColorGroups.find(g=>g.key===key)).filter(Boolean).sort((a,b)=>b.count-a.count).forEach(g=>card.append(makeSide(g)));
+   const note=document.createElement('div');note.className='note';note.textContent=`未確認 ${group.edges.length} ペア。詳細を開くと構成色と判断ボタンを確認できます。`;
+   const detail=document.createElement('details');detail.className='near-group-details';
+   const summaryDetail=document.createElement('summary');summaryDetail.textContent=`構成色と判断内容を表示（${group.members.length}色）`;
+   const contents=document.createElement('div');contents.className='near-group-contents';
+   group.members.map(key=>rawColorGroups.find(g=>g.key===key)).filter(Boolean).sort((a,b)=>b.count-a.count).forEach(g=>contents.append(makeSide(g)));
    const actions=document.createElement('div');actions.className='near-actions';
    const merge=document.createElement('button');merge.textContent='グループを統合';merge.addEventListener('click',()=>{group.edges.forEach(pair=>{nearColorDecisions[pair.key]='merge'});try{localStorage.setItem(nearDecisionStoreKey,JSON.stringify(nearColorDecisions))}catch(e){}selectedManagerNo=null;rebuildColorGroups();renderPattern();scheduleAutoSave()});
    const separate=document.createElement('button');separate.className='keep';separate.textContent='グループ内を別々に残す';separate.addEventListener('click',()=>{group.edges.forEach(pair=>{nearColorDecisions[pair.key]='separate'});try{localStorage.setItem(nearDecisionStoreKey,JSON.stringify(nearColorDecisions))}catch(e){}selectedManagerNo=null;rebuildColorGroups();renderPattern();scheduleAutoSave()});
-   actions.append(merge,separate);card.append(actions);host.append(card);
+   actions.append(merge,separate);contents.append(actions);detail.append(summaryDetail,contents);
+   card.append(heading,note,detail);host.append(card);
  });
- // 既に「別々」と判断した関係を含むグループは一括処理せず、残ったペアを従来どおり個別表示する。
- standalone.forEach(renderPair);
+ // 既に「別々」と判断した関係を含むグループの残りペアも、一覧を閉じた状態でまとめる。
+ if(standalone.length){
+   const detail=document.createElement('details');detail.className='near-group-details';
+   const summary=document.createElement('summary');summary.textContent=`個別確認が必要な色の組み合わせを表示（${standalone.length}ペア）`;
+   const contents=document.createElement('div');contents.className='near-group-contents';
+   standalone.forEach(pair=>renderPair(pair,contents));
+   detail.append(summary,contents);host.append(detail);
+ }
+ updateReviewDetails();
 }
 function updateReviewDetails(){
  const details=document.getElementById('reviewDetails');if(!details)return;
@@ -1018,7 +1188,20 @@ function updateReviewDetails(){
    if(owner&&colorGroups.some(other=>other!==owner&&String(beadSelection.get(other.key))===String(beadSelection.get(owner.key))))return false;
    return !owner||owner.members.length===1;
  });
- details.open=!!(pending||rare);
+ const status=document.getElementById('reviewStatus');
+ if(status){
+   status.classList.remove('pending','clear');
+   if(!sourceColors){status.textContent='変換後に確認状況を表示';}
+   else if(pending){
+     const count=nearColorPairs.filter(pair=>(nearColorDecisions[pair.key]||'pending')==='pending').length;
+     status.textContent=`要確認：${count.toLocaleString('ja-JP')}ペア`;
+     status.classList.add('pending');
+   }else{
+     status.textContent='近似色の確認対象なし';
+     status.classList.add('clear');
+   }
+ }
+ // 開閉状態はユーザー操作を尊重する。未確認項目があっても自動展開しない。
 }
 function renderFinalRareReview(){
  const host=document.getElementById('finalRareReview');if(!host)return;host.innerHTML='';
@@ -1114,18 +1297,19 @@ function undoManualMerge(historyId){
 function humanContextNeighbors(group){
  const memberKeys=new Set(group.members.map(m=>m.key));
  const neighborCounts=new Map();
- if(!sourceColors?.length)return [];
- const h=sourceColors.length,w=sourceColors[0]?.length||0;
+ const contextColors=patternSourceColors||sourceColors;
+ if(!contextColors?.length)return [];
+ const h=contextColors.length,w=contextColors[0]?.length||0;
  const dirs=[[1,0],[-1,0],[0,1],[0,-1]];
  for(let y=0;y<h;y++)for(let x=0;x<w;x++){
   if(transparentCells?.[y]?.[x])continue;
-  const rgb=sourceColors[y][x],key=rgb.join(',');
+  const rgb=contextColors[y][x],key=rgb.join(',');
   if(!memberKeys.has(key))continue;
   for(const [dx,dy] of dirs){
    const nx=x+dx,ny=y+dy;
    if(nx<0||ny<0||nx>=w||ny>=h)continue;
    if(transparentCells?.[ny]?.[nx])continue;
-   const nrgb=sourceColors[ny][nx],nkey=nrgb.join(',');
+   const nrgb=contextColors[ny][nx],nkey=nrgb.join(',');
    if(memberKeys.has(nkey))continue;
    const owner= colorGroups.find(g=>g.members.some(m=>m.key===nkey));
    if(!owner)continue;
@@ -1204,6 +1388,8 @@ function renderHumanColorReview(){
   }else{
    const noContext=document.createElement('p');noContext.className='note';noContext.textContent='隣接色を取得できないため、今回はΔE2000中心の順位です。';body.append(noContext);
   }
+  let pendingCandidate=null;
+  const confirmCandidate=document.createElement('button');confirmCandidate.type='button';confirmCandidate.textContent='選択した候補に変更を確定';confirmCandidate.disabled=true;confirmCandidate.style.cssText='margin-top:8px;padding:7px 11px;font-size:12px';
   candidates.slice(0,6).forEach((candidate,index)=>{
    const line=document.createElement('div');line.style.cssText='display:flex;gap:8px;align-items:center;flex-wrap:wrap;border-top:1px solid #eee;padding:7px 0;font-size:12px';
    const candidateSw=document.createElement('span');candidateSw.className='color';candidateSw.style.background=`rgb(${candidate.rgb.join(',')})`;
@@ -1211,18 +1397,25 @@ function renderHumanColorReview(){
    label.textContent=`${index+1}位｜${candidate.number} ${candidate.name}｜ΔE ${candidate.deltaE.toFixed(2)}｜周囲関係誤差 ${candidate.contextError.toFixed(2)}｜総合 ${candidate.score.toFixed(2)}`;
    line.append(candidateSw,label);
    const apply=document.createElement('button');apply.type='button';apply.style.cssText='padding:6px 9px;font-size:11px';
-   apply.textContent=String(candidate.number)===currentNo?'現在の色':'この候補を採用';
+   apply.textContent=String(candidate.number)===currentNo?'現在の色':'候補を選択';
    apply.disabled=String(candidate.number)===currentNo;
    apply.addEventListener('click',()=>{
-    manualBeadSelection.set(group.key,String(candidate.number));
-    assignUniqueBeads();updatePatternFromSelections();renderPattern();renderPalette();renderFinalRareReview();
-    document.getElementById('count').textContent=`使用ビーズ色数：${new Set(beadSelection.values()).size}`;
-    scheduleAutoSave();
-    renderHumanColorReview();
-    statusEl.textContent=`採用しました：RGB(${group.rgb.join(', ')}) → ${candidate.number} ${candidate.name}`;
+    pendingCandidate=candidate;confirmCandidate.disabled=false;
+    line.parentElement.querySelectorAll('button').forEach(b=>{if(b!==confirmCandidate)b.classList.remove('active')});
+    apply.classList.add('active');
+    statusEl.textContent=`候補を仮選択しました：${candidate.number} ${candidate.name}。確定ボタンを押すまで色一覧の順番と図案は変わりません。`;
    });
    line.append(apply);body.append(line);
   });
+  confirmCandidate.addEventListener('click',()=>{
+   if(!pendingCandidate)return;
+   manualBeadSelection.set(group.key,String(pendingCandidate.number));
+   assignUniqueBeads();updatePatternFromSelections();renderPattern();renderPalette();renderFinalRareReview();
+   document.getElementById('count').textContent=`使用ビーズ色数：${new Set(beadSelection.values()).size}`;
+   scheduleAutoSave();renderHumanColorReview();
+   statusEl.textContent=`変更を確定しました：RGB(${group.rgb.join(', ')}) → ${pendingCandidate.number} ${pendingCandidate.name}`;
+  });
+  body.append(confirmCandidate);
   details.append(body);card.append(details);host.append(card);
  });
 }
@@ -1335,13 +1528,21 @@ function renderPalette(){
    const candidateMap=new Map();
    row.groups.forEach(g=>g.candidates.forEach(c=>{if(!candidateMap.has(String(c.number))||c.deltaE<candidateMap.get(String(c.number)).deltaE)candidateMap.set(String(c.number),c)}));
    const candidates=[...candidateMap.values()].sort((a,b)=>a.deltaE-b.deltaE);
+   let pendingNumber=null;
    const picker=createRgbColorPicker(candidates.map(c=>({number:c.number,name:c.name,rgb:c.rgb,percent:similarityPercent(c.deltaE)})),row.number,value=>{
-     row.groups.forEach(g=>manualBeadSelection.set(g.key,value));
+     pendingNumber=String(value);confirmChange.disabled=false;
+     confirmChange.textContent=`${value} に変更を確定`;
+     statusEl.textContent=`管理番号${String(managerNo).padStart(2,'0')} の変更候補を仮選択しました。確定するまでは掲載順・図案は変わりません。`;
+   },`${bead.number}のビーズ色を変更`);
+   const confirmChange=document.createElement('button');confirmChange.type='button';confirmChange.textContent='変更を確定';confirmChange.disabled=true;confirmChange.style.cssText='display:block;margin-top:7px;padding:6px 9px;font-size:11px';
+   confirmChange.addEventListener('click',()=>{
+     if(!pendingNumber)return;
+     row.groups.forEach(g=>manualBeadSelection.set(g.key,pendingNumber));
      assignUniqueBeads();updatePatternFromSelections();renderPattern();renderPalette();scheduleAutoSave();
      document.getElementById('count').textContent=`使用ビーズ色数：${new Set(beadSelection.values()).size}`;
-     statusEl.textContent=`管理番号${String(managerNo).padStart(2,'0')} のビーズを ${value} に変更しました。`;
-   },`${bead.number}のビーズ色を変更`);
-   info.append(picker);el.append(swatch,info);pal.append(el);
+     statusEl.textContent=`管理番号${String(managerNo).padStart(2,'0')} のビーズを ${pendingNumber} に変更・確定しました。`;
+   });
+   info.append(picker,confirmChange);el.append(swatch,info);pal.append(el);
  });
 }
 // 図案上のマスをクリックすると、そのマスの管理Noを色一覧で選択して該当行へ移動する。
@@ -1540,6 +1741,7 @@ saveProjectBtn.addEventListener('click',async()=>{
 loadProjectButton.addEventListener('click',()=>loadProjectFile.click());
 loadProjectFile.addEventListener('change',async()=>{const file=loadProjectFile.files?.[0];if(!file)return;try{const data=JSON.parse(await file.text());await applyProjectData(data)}catch(e){saveStatusEl.textContent='読み込みに失敗しました：'+e.message}finally{loadProjectFile.value=''}});
 const newDesignButton=document.getElementById('newDesignButton');
+ selectedQualityMode='standard';qualityCounts=null;document.querySelector('input[name="qualityMode"][value="standard"]').checked=true;document.querySelectorAll('.quality-option').forEach(label=>label.classList.toggle('selected',label.querySelector('input').checked));document.getElementById('applyQualityMode').disabled=true;document.getElementById('qualityStatus').textContent='画像を変換すると、画質別のおすすめ色数を診断します。';document.getElementById('qualityHighCount').textContent='細かな色の違いを多く残す';document.getElementById('qualityStandardCount').textContent='画質と色数のバランス';document.getElementById('qualityCompactCount').textContent='近似色を積極的にまとめる';
 const newDesignConfirm=document.getElementById('newDesignConfirm');
 const cancelNewDesignButton=document.getElementById('cancelNewDesign');
 const confirmNewDesignButton=document.getElementById('confirmNewDesign');
@@ -1562,7 +1764,7 @@ confirmNewDesignButton.addEventListener('click',async()=>{
   newDesignConfirm.classList.remove('visible');
  }
 });
-window.addEventListener('beforeunload',()=>{if(resetInProgress||!sourceInput.files?.[0]||(inputMode==='two'&&!gridInput.files?.[0])||!lastColors)return;try{const sf=sourceInput.files[0],gf=gridInput.files[0];const record={format:PROJECT_FORMAT,version:PROJECT_VERSION,settings:{nearColorDecisions,keepRawColors,manualRareTargets,manualBeadSelection:currentManualChoices(),showGrid,showNumbers,flipHorizontal,flipVertical,previewZoom,selectedManagerNo},imagesMeta:{source:sf.name,grid:gf?.name||null},inputMode,virtualCols:Number(virtualColsInput.value)||null,virtualRows:Number(virtualRowsInput.value)||null};localStorage.setItem('nigoBeadsA_lastSessionMeta',JSON.stringify(record))}catch(e){}});
+window.addEventListener('beforeunload',()=>{if(resetInProgress||!sourceInput.files?.[0]||(inputMode==='two'&&!gridInput.files?.[0])||!lastColors)return;try{const sf=sourceInput.files[0],gf=gridInput.files[0];const record={format:PROJECT_FORMAT,version:PROJECT_VERSION,settings:{nearColorDecisions,keepRawColors,manualRareTargets,manualBeadSelection:currentManualChoices(),selectedQualityMode,showGrid,showNumbers,flipHorizontal,flipVertical,previewZoom,selectedManagerNo},imagesMeta:{source:sf.name,grid:gf?.name||null},inputMode,virtualCols:Number(virtualColsInput.value)||null,virtualRows:Number(virtualRowsInput.value)||null};localStorage.setItem('nigoBeadsA_lastSessionMeta',JSON.stringify(record))}catch(e){}});
 updateInputModeUI();
 (async()=>{try{const data=await readAutoSave();if(data){await applyProjectData(data);saveStatusEl.textContent='前回の自動保存データを復元しました。'}}catch(e){saveStatusEl.textContent='自動保存データを復元できませんでした：'+e.message}})();
 
