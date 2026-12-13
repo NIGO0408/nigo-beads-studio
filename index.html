@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>NIGO BEADS STUDIO - A-7.5.45 肌色などの微細な色分割を抑える調整（ローカル検証用）</title>
+<title>NIGO BEADS STUDIO - A-7.5.47 肌色などの微細な色分割を抑える調整（ローカル検証用）</title>
 <style>
 :root{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;color:#222;background:#f4f5f7}
 *{box-sizing:border-box}body{margin:0}header{background:#24104f;color:#fff;padding:18px 20px}
@@ -112,7 +112,7 @@ button:disabled{opacity:.45;cursor:not-allowed}.actions{display:flex;gap:10px;al
 </style>
 </head>
 <body>
-<header><h1>NIGO BEADS STUDIO</h1><p>アイロンビーズ図案メーカー｜試作版 7.0（A-7.5.45 肌色などの微細な色分割を抑える調整・ローカル検証用）</p></header>
+<header><h1>NIGO BEADS STUDIO</h1><p>アイロンビーズ図案メーカー｜試作版 7.0（A-7.5.47 肌色などの微細な色分割を抑える調整・ローカル検証用）</p></header>
 <main>
 <section class="panel">
 <h2>1. 画像を読み込む</h2>
@@ -138,6 +138,29 @@ button:disabled{opacity:.45;cursor:not-allowed}.actions{display:flex;gap:10px;al
 <div id="virtualGridRecommendation" class="note" style="flex-basis:100%;margin-top:2px">元画像を読み込むと、縦横比に合ったマス数を推奨します。</div>
 <button id="applyGridRecommendation" type="button" style="display:none">推奨マス数を入力</button>
 </div>
+
+<div class="quality-panel" id="preprocessPanel">
+ <div class="quality-panel-head"><strong>試験機能：変換前の色面整理</strong><span class="note">元絵のドット配置・輪郭は維持し、色だけを整理します。</span></div>
+ <label style="display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600">
+  <input type="checkbox" id="preprocessEnabled">
+  色面整理を適用してから変換する
+ </label>
+ <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:9px">
+  <label for="preprocessStrength" style="font-size:12px">整理の強さ</label>
+  <select id="preprocessStrength" style="padding:7px;border:1px solid #bbb;border-radius:6px">
+   <option value="mild">弱め（細部を残す）</option>
+   <option value="standard" selected>標準（おすすめ）</option>
+   <option value="strong">強め（色面をまとめる）</option>
+  </select>
+  <button type="button" id="previewPreprocess" style="padding:8px 12px">整理結果をプレビュー</button>
+ </div>
+ <div class="note" id="preprocessStatus" style="margin-top:7px">初期状態ではOFFです。元画像は変更せず、変換時だけ整理画像を使用します。</div>
+ <div id="preprocessPreview" style="display:none;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px">
+  <figure style="margin:0;min-width:0"><figcaption style="font-size:11px;font-weight:700;margin-bottom:4px">元画像</figcaption><canvas id="preprocessOriginalCanvas" style="width:100%;height:auto;image-rendering:pixelated;border:1px solid #ddd"></canvas></figure>
+  <figure style="margin:0;min-width:0"><figcaption style="font-size:11px;font-weight:700;margin-bottom:4px">色面整理後</figcaption><canvas id="preprocessResultCanvas" style="width:100%;height:auto;image-rendering:pixelated;border:1px solid #ddd"></canvas></figure>
+ </div>
+</div>
+
 <p class="note" id="inputModeNote">2枚は同じイラスト・同じ縦横比で用意してください。格子画像は黒など、背景や絵と区別しやすい線がおすすめです。</p>
 <div class="actions"><button id="convert" disabled>図案に変換</button><button id="download" disabled>座標番号・色一覧付きPNGを保存</button></div>
 <div style="border-top:1px solid #e5e5e5;padding-top:12px;margin-top:12px">
@@ -229,6 +252,15 @@ button:disabled{opacity:.45;cursor:not-allowed}.actions{display:flex;gap:10px;al
 
 <script>
 const sourceInput=document.getElementById('sourceFile'), gridInput=document.getElementById('gridFile');
+const preprocessEnabledInput=document.getElementById('preprocessEnabled');
+const preprocessStrengthSelect=document.getElementById('preprocessStrength');
+const previewPreprocessBtn=document.getElementById('previewPreprocess');
+const preprocessStatus=document.getElementById('preprocessStatus');
+const preprocessPreview=document.getElementById('preprocessPreview');
+const preprocessOriginalCanvas=document.getElementById('preprocessOriginalCanvas');
+const preprocessResultCanvas=document.getElementById('preprocessResultCanvas');
+let lastPreprocessData=null;
+
 const inputModeSelect=document.getElementById('inputMode'),gridUploadLabel=document.getElementById('gridUploadLabel'),virtualGridSettings=document.getElementById('virtualGridSettings'),virtualColsInput=document.getElementById('virtualCols'),virtualRowsInput=document.getElementById('virtualRows'),inputModeNote=document.getElementById('inputModeNote');
 const virtualGridRecommendation=document.getElementById('virtualGridRecommendation'),applyGridRecommendationBtn=document.getElementById('applyGridRecommendation');
 let recommendedVirtualCols=null,recommendedVirtualRows=null;
@@ -756,6 +788,120 @@ document.getElementById('applyQualityMode').addEventListener('click',()=>{
  convertBtn.click();
 });
 
+
+// 試験的な色面整理：元画像の画素座標は一切変更せず、代表色への置換と
+// 小さな連結色領域の整理だけを行う。格子検出には必ず未加工の元画像を使う。
+function preprocessImageData(source,strength){
+ const w=source.w,h=source.h,data=source.data;
+ const cfg={mild:{colors:28,area:8,labLimit:17},standard:{colors:20,area:18,labLimit:22},strong:{colors:16,area:30,labLimit:28}}[strength]||{colors:20,area:18,labLimit:22};
+ // RGBヒストグラムを作り、色相・彩度を考慮したLab空間で頻度加重クラスタリング。
+ const hist=new Map();
+ for(let i=0;i<data.length;i+=4){
+   if(data[i+3]<128)continue;
+   const r=data[i]>>3,g=data[i+1]>>3,b=data[i+2]>>3,key=(r<<10)|(g<<5)|b;
+   let v=hist.get(key);if(!v){v={r:0,g:0,b:0,n:0};hist.set(key,v)}
+   v.r+=data[i];v.g+=data[i+1];v.b+=data[i+2];v.n++;
+ }
+ const samples=[...hist.entries()].map(([key,p])=>({key,rgb:[p.r/p.n,p.g/p.n,p.b/p.n],weight:p.n}));
+ const toLab=rgb=>{
+   const c=rgb.map(v=>v/255).map(v=>v<=.04045?v/12.92:Math.pow((v+.055)/1.055,2.4));
+   const x=(c[0]*.4124+c[1]*.3576+c[2]*.1805)/.95047,y=c[0]*.2126+c[1]*.7152+c[2]*.0722,z=(c[0]*.0193+c[1]*.1192+c[2]*.9505)/1.08883;
+   const f=v=>v>.008856?Math.cbrt(v):7.787*v+16/116;
+   return [116*f(y)-16,500*(f(x)-f(y)),200*(f(y)-f(z))];
+ };
+ samples.forEach(p=>{p.lab=toLab(p.rgb)});
+ const dist2=(a,b)=>(a[0]-b[0])**2+(a[1]-b[1])**2+(a[2]-b[2])**2;
+ const k=Math.min(cfg.colors,samples.length),centers=[];
+ // まず黒・白と高彩度色を優先して初期中心に採用し、色相の消失を防ぐ。
+ const luminance=p=>.2126*p.rgb[0]+.7152*p.rgb[1]+.0722*p.rgb[2];
+ const chroma=p=>Math.hypot(p.lab[1],p.lab[2]);
+ const seedCandidates=[...samples].sort((a,b)=>{
+   const score=p=>Math.max(chroma(p),Math.abs(luminance(p)-128)*.30);
+   return score(b)-score(a);
+ });
+ for(const p of seedCandidates){
+   if(centers.length>=Math.min(5,k))break;
+   if(!centers.length||Math.min(...centers.map(c=>dist2(c,p.lab)))>1500)centers.push([...p.lab]);
+ }
+ // 残りは頻度加重k-means++相当の最遠点選択。
+ while(centers.length<k){
+   let best=null,bestScore=-1;
+   for(const p of samples){
+     const d=Math.min(...centers.map(c=>dist2(c,p.lab)));
+     const score=d*Math.sqrt(p.weight);
+     if(score>bestScore){bestScore=score;best=p}
+   }
+   if(!best||bestScore<1)break;
+   centers.push([...best.lab]);
+ }
+ let assignments=new Int16Array(samples.length);
+ for(let iter=0;iter<18;iter++){
+   const sums=centers.map(()=>[0,0,0,0]);
+   for(let i=0;i<samples.length;i++){
+     const p=samples[i];let bi=0,bd=Infinity;
+     for(let j=0;j<centers.length;j++){const d=dist2(p.lab,centers[j]);if(d<bd){bd=d;bi=j}}
+     assignments[i]=bi;const s=sums[bi],wt=p.weight;s[0]+=p.lab[0]*wt;s[1]+=p.lab[1]*wt;s[2]+=p.lab[2]*wt;s[3]+=wt;
+   }
+   for(let j=0;j<centers.length;j++)if(sums[j][3])centers[j]=[sums[j][0]/sums[j][3],sums[j][1]/sums[j][3],sums[j][2]/sums[j][3]];
+ }
+ // 各クラスタの代表RGBは、元色の加重平均から求める。
+ const rgbSums=centers.map(()=>[0,0,0,0]);
+ for(let i=0;i<samples.length;i++){const p=samples[i],s=rgbSums[assignments[i]],wt=p.weight;s[0]+=p.rgb[0]*wt;s[1]+=p.rgb[1]*wt;s[2]+=p.rgb[2]*wt;s[3]+=wt}
+ const palette=rgbSums.map((s,j)=>s[3]?[Math.round(s[0]/s[3]),Math.round(s[1]/s[3]),Math.round(s[2]/s[3])]:[255,255,255]);
+ const paletteLab=palette.map(toLab);
+ const binAssignments=new Map();samples.forEach((p,i)=>binAssignments.set(p.key,assignments[i]));
+ const labels=new Int16Array(w*h),out=new Uint8ClampedArray(data.length);
+ for(let p=0;p<w*h;p++){
+   const i=p*4;if(data[i+3]<128){labels[p]=-1;out[i]=out[i+1]=out[i+2]=255;out[i+3]=0;continue}
+   // 元画素の5bit RGBビンに対応するクラスタを定数時間で参照。
+   const binKey=((data[i]>>3)<<10)|((data[i+1]>>3)<<5)|(data[i+2]>>3);
+   let bi=binAssignments.get(binKey);
+   if(bi==null){bi=0;let bd=Infinity;const lab=toLab([data[i],data[i+1],data[i+2]]);for(let j=0;j<paletteLab.length;j++){const d=dist2(lab,paletteLab[j]);if(d<bd){bd=d;bi=j}}}
+   labels[p]=bi;out[i]=palette[bi][0];out[i+1]=palette[bi][1];out[i+2]=palette[bi][2];out[i+3]=data[i+3];
+ }
+ // 小さな同色連結領域のみを近い隣接色へ整理。暗い輪郭・文字色は保護。
+ const seen=new Uint8Array(w*h),queue=new Int32Array(w*h);
+ const luminanceRgb=c=>.2126*c[0]+.7152*c[1]+.0722*c[2];
+ const protectedLabels=new Set(palette.map((c,i)=>luminanceRgb(c)<68?i:-1).filter(i=>i>=0));
+ for(let start=0;start<w*h;start++){
+   const id=labels[start];if(id<0||seen[start]||protectedLabels.has(id))continue;
+   let head=0,tail=0;queue[tail++]=start;seen[start]=1;const boundary=new Map();
+   while(head<tail){
+     const p=queue[head++],x=p%w,y=(p/w)|0;
+     for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){
+       if(!dx&&!dy)continue;const nx=x+dx,ny=y+dy;if(nx<0||ny<0||nx>=w||ny>=h)continue;
+       const np=ny*w+nx,nid=labels[np];if(nid<0)continue;
+       if(nid===id){if(!seen[np]){seen[np]=1;queue[tail++]=np}}
+       else boundary.set(nid,(boundary.get(nid)||0)+1);
+     }
+   }
+   if(tail>cfg.area||tail===0)continue;
+   let target=-1,bestContact=-1;
+   for(const [nid,contact] of boundary){const d=Math.sqrt(dist2(paletteLab[id],paletteLab[nid]));if(d<=cfg.labLimit&&contact>bestContact){bestContact=contact;target=nid}}
+   if(target>=0)for(let q=0;q<tail;q++){const i=queue[q]*4;out[i]=palette[target][0];out[i+1]=palette[target][1];out[i+2]=palette[target][2]}
+ }
+ return {data:out,w,h};
+}
+function imageDataToCanvas(data,canvasEl){
+ canvasEl.width=data.w;canvasEl.height=data.h;
+ const c=canvasEl.getContext('2d');c.putImageData(new ImageData(new Uint8ClampedArray(data.data),data.w,data.h),0,0);
+}
+function getPreprocessedSource(){
+ if(!sourceImg)return null;
+ const original=imageData(sourceImg);
+ return preprocessImageData(original,preprocessStrengthSelect.value);
+}
+previewPreprocessBtn.addEventListener('click',()=>{
+ try{
+   if(!sourceImg){preprocessStatus.textContent='先に元画像を選択してください。';return}
+   const original=imageData(sourceImg),processed=preprocessImageData(original,preprocessStrengthSelect.value);
+   lastPreprocessData=processed;imageDataToCanvas(original,preprocessOriginalCanvas);imageDataToCanvas(processed,preprocessResultCanvas);
+   preprocessPreview.style.display='grid';
+   preprocessStatus.textContent=`プレビュー作成済み：${original.w}×${original.h}px。元画像の画素配置は維持し、色を最大${{mild:28,standard:20,strong:16}[preprocessStrengthSelect.value]}色に整理しています。`;
+ }catch(e){preprocessStatus.textContent='プレビューに失敗しました：'+e.message}
+});
+preprocessStrengthSelect.addEventListener('change',()=>{lastPreprocessData=null;preprocessStatus.textContent='整理の強さを変更しました。「整理結果をプレビュー」で確認できます。'});
+
 convertBtn.addEventListener('click',async()=>{
  if(convertBtn.disabled)return;
  convertBtn.disabled=true;
@@ -763,7 +909,8 @@ convertBtn.addEventListener('click',async()=>{
  showProcessing('画像と格子情報を確認しています...',4);
  await nextPaint();
  try{
- const sd=imageData(sourceImg);
+ const originalSd=imageData(sourceImg);
+ const sd=preprocessEnabledInput.checked?getPreprocessedSource():originalSd;
  let grid;
  let gd=null; // 2枚画像方式の格子画像データを、色抽出処理からも参照できるよう外側で保持する。
  if(inputMode==='virtual'){
@@ -776,7 +923,7 @@ convertBtn.addEventListener('click',async()=>{
    grid={xs,ys,cols,rows,pitchX:sd.w/cols,pitchY:sd.h/rows,qualityX:100,qualityY:100,pitchErrorX:0,pitchErrorY:0,fallback:false,virtual:true};
  }else{
    if(!gridImg)throw Error('格子画像を選択してください。');
-   gd=imageData(gridImg);grid=detectGridFromPair(sd,gd);
+   gd=imageData(gridImg);grid=detectGridFromPair(originalSd,gd);
  }
  // 表示用にも、色抽出と同じ格子境界を保持する。元絵を格子ごとに描画し、図案の各マスと座標を一致させる。
  sourceGridXs=grid.xs.map(v=>inputMode==='virtual'?v:v*sd.w/gd.w);
@@ -784,16 +931,17 @@ convertBtn.addEventListener('click',async()=>{
  showProcessing('マス目ごとの色を抽出しています...',18);
  await nextPaint();
  // 2枚画像方式は実格子座標、1枚画像方式は入力したマス数から作った仮想格子座標を使う。
- const rawColors=[];transparentCells=[];
- for(let y=0;y<grid.rows;y++){let row=[],transparentRow=[];for(let x=0;x<grid.cols;x++){
+ const rawColors=[],originalSampledColors=[];transparentCells=[];
+ for(let y=0;y<grid.rows;y++){let row=[],originalRow=[],transparentRow=[];for(let x=0;x<grid.cols;x++){
  const gx=(grid.xs[x]+grid.xs[x+1])/2,gy=(grid.ys[y]+grid.ys[y+1])/2;
  const sx=inputMode==='virtual'?gx:gx*sd.w/gd.w,sy=inputMode==='virtual'?gy:gy*sd.h/gd.h;
- const isTransparent=sampleMedianAlpha3x3(sd,sx,sy)<128;
+ const isTransparent=sampleMedianAlpha3x3(originalSd,sx,sy)<128;
  transparentRow.push(isTransparent);
  row.push(isTransparent?[255,255,255]:sampleMedian3x3(sd,sx,sy));
- }rawColors.push(row);transparentCells.push(transparentRow)}
- // 元画像プレビュー用に未補正RGBを保存。図案用の色整理とは分離し、いつでも元の抽出色を確認できる。
- sourceColors=rawColors.map(row=>row.map(rgb=>[...rgb]));
+ originalRow.push(isTransparent?[255,255,255]:sampleMedian3x3(originalSd,sx,sy));
+ }rawColors.push(row);originalSampledColors.push(originalRow);transparentCells.push(transparentRow)}
+ // 元画像プレビューは未加工RGB、図案側だけ色面整理後RGBを使用する。
+ sourceColors=originalSampledColors.map(row=>row.map(rgb=>[...rgb]));
  // 隣接マスの微細な色ノイズを抑える。近い色に囲まれたセルだけ近傍の代表色へ寄せ、輪郭・孤立色・透明セルは変更しない。
  // 高画質ほど補正を弱く、色数優先ほど強くする。各セルは元の近傍に実在するRGB色だけを採用する。
  const spatialNoiseThreshold={high:2.2,standard:4.2,compact:6.2}[selectedQualityMode]||4.2;
@@ -1667,7 +1815,7 @@ async function buildProjectData(){
  if(inputMode==='two'&&!gf)throw new Error('格子画像を読み込んでください。');
  const images={source:{name:sf.name,data:await fileToDataURL(sf)}};
  if(inputMode==='two')images.grid={name:gf.name,data:await fileToDataURL(gf)};
- return {format:PROJECT_FORMAT,version:PROJECT_VERSION,savedAt:new Date().toISOString(),images,settings:{inputMode,virtualCols:Number(virtualColsInput.value)||null,virtualRows:Number(virtualRowsInput.value)||null,nearColorDecisions,keepRawColors,manualRareTargets,manualBeadSelection:currentManualChoices(),mergeHistory,showGrid,showNumbers,flipHorizontal,flipVertical,previewZoom,selectedManagerNo}};
+ return {format:PROJECT_FORMAT,version:PROJECT_VERSION,savedAt:new Date().toISOString(),images,settings:{inputMode,virtualCols:Number(virtualColsInput.value)||null,virtualRows:Number(virtualRowsInput.value)||null,nearColorDecisions,keepRawColors,manualRareTargets,manualBeadSelection:currentManualChoices(),mergeHistory,showGrid,showNumbers,flipHorizontal,flipVertical,previewZoom,selectedManagerNo,preprocessEnabled:preprocessEnabledInput.checked,preprocessStrength:preprocessStrengthSelect.value}};
 }
 async function writeAutoSave(data){const db=await openAutosaveDB();return new Promise((resolve,reject)=>{const tx=db.transaction('projects','readwrite');tx.objectStore('projects').put(data,'latest');tx.oncomplete=()=>{db.close();resolve()};tx.onerror=()=>{db.close();reject(tx.error)}})}
 async function readAutoSave(){const db=await openAutosaveDB();return new Promise((resolve,reject)=>{const tx=db.transaction('projects','readonly');const req=tx.objectStore('projects').get('latest');req.onsuccess=()=>resolve(req.result||null);req.onerror=()=>reject(req.error);tx.oncomplete=()=>db.close()})}
@@ -1680,6 +1828,7 @@ async function applyProjectData(data){
  restoringProject=true;
  try{
   const settings=data.settings||{};
+  preprocessEnabledInput.checked=!!settings.preprocessEnabled;if(['mild','standard','strong'].includes(settings.preprocessStrength))preprocessStrengthSelect.value=settings.preprocessStrength;
   nearColorDecisions=settings.nearColorDecisions||{};keepRawColors=settings.keepRawColors||{};manualRareTargets=settings.manualRareTargets||{};pendingProjectMergeHistory=Array.isArray(settings.mergeHistory)?settings.mergeHistory:[];
   localStorage.setItem(nearDecisionStoreKey,JSON.stringify(nearColorDecisions));localStorage.setItem(keepStoreKey,JSON.stringify(keepRawColors));localStorage.setItem(manualStoreKey,JSON.stringify(manualRareTargets));
   inputModeSelect.value=restoredMode;inputMode=restoredMode;virtualColsInput.value=settings.virtualCols||'';virtualRowsInput.value=settings.virtualRows||'';updateInputModeUI();
